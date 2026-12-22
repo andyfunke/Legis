@@ -1,0 +1,376 @@
+{
+  "edition": "Legis 1.0",
+  "operator": "legis.compile",
+  "operators": {
+    "chiron.install": {
+      "recipient": "chiron-constellation",
+      "output": "universe"
+    },
+    "horus.admit": {
+      "recipient": "horus",
+      "output": "commission"
+    },
+    "horus.epochs": {
+      "recipient": "horus",
+      "output": "epoch"
+    },
+    "hecate.expand": {
+      "recipient": "triple-hecate",
+      "output": "obligations"
+    },
+    "jacquard.bind": {
+      "recipient": "jacquard",
+      "output": "rubric"
+    },
+    "hecate.reduce": {
+      "recipient": "triple-hecate",
+      "output": "reduced_obligations"
+    },
+    "megistus.testgen": {
+      "recipient": "trismegistus",
+      "output": "test_candidate"
+    },
+    "megistus.test_gate": {
+      "recipient": "trismegistus",
+      "output": "frozen_tests"
+    },
+    "megistus.plan": {
+      "recipient": "trismegistus",
+      "output": "qualified_plan"
+    },
+    "megistus.code": {
+      "recipient": "trismegistus",
+      "output": "candidate_code"
+    },
+    "horus.epoch_join": {
+      "recipient": "horus",
+      "output": "epoch_candidate"
+    },
+    "horus.epoch_qualify": {
+      "recipient": "horus",
+      "output": "epoch_delivery"
+    },
+    "canary.expected": {
+      "recipient": "canary",
+      "output": "placement_roster"
+    },
+    "canary.actual": {
+      "recipient": "canary",
+      "output": "read_receipt"
+    },
+    "canary.settle": {
+      "recipient": "canary",
+      "output": "matrix"
+    },
+    "ada.checkpoint": {
+      "recipient": "lovelace",
+      "output": "continuation_decision"
+    },
+    "janus.compare": {
+      "recipient": "janus",
+      "output": "rival_ruling"
+    },
+    "reaper.inquire": {
+      "recipient": "reaper",
+      "output": "finding"
+    },
+    "horus.flash": {
+      "recipient": "horus",
+      "output": "changed_premise"
+    },
+    "horus.reopen": {
+      "recipient": "horus",
+      "output": "resume_frame"
+    },
+    "horus.defer": {
+      "recipient": "horus",
+      "output": "saved_continuation"
+    },
+    "horus.resume": {
+      "recipient": "horus",
+      "output": "resume_frame"
+    },
+    "horus.root_join": {
+      "recipient": "horus",
+      "output": "root_qualified"
+    },
+    "horus.reduce": {
+      "recipient": "horus",
+      "output": "release_snapshot"
+    },
+    "horus.deliver": {
+      "recipient": "horus",
+      "output": "artifact"
+    },
+    "horus.reproduce": {
+      "recipient": "horus",
+      "output": "descendant_artifact"
+    },
+    "horus.settle": {
+      "recipient": "horus",
+      "output": "settled_cut"
+    },
+    "horus.partial": {
+      "recipient": "horus",
+      "output": "artifact"
+    },
+    "horus.port_contract": {
+      "recipient": "horus",
+      "output": "expected_ports"
+    },
+    "megistus.root_integration_testgen": {
+      "recipient": "trismegistus",
+      "output": "integration_tests"
+    },
+    "horus.swarm_dispatch": {
+      "recipient": "horus",
+      "output": "epoch_dispatch"
+    },
+    "horus.swarm_collect": {
+      "recipient": "horus",
+      "output": "swarm_deliveries"
+    },
+    "horus.wire": {
+      "recipient": "horus",
+      "output": "wired_candidate"
+    },
+    "megistus.wire_gate": {
+      "recipient": "trismegistus",
+      "output": "qualified_wiring"
+    },
+    "horus.intervene": {
+      "recipient": "horus",
+      "output": "recovery_effect"
+    },
+    "examiner.independent": {
+      "recipient": "independent examiner",
+      "output": "examiner_report"
+    },
+    "hecate.converge": {
+      "recipient": "triple-hecate",
+      "output": "preserved_scope"
+    },
+    "megistus.up": {
+      "recipient": "trismegistus",
+      "output": "counterexample_or_support"
+    },
+    "megistus.down": {
+      "recipient": "trismegistus",
+      "output": "correction_or_confirmation"
+    },
+    "megistus.gates": {
+      "recipient": "trismegistus",
+      "output": "six_current_passes"
+    },
+    "megistus.lower_plan": {
+      "recipient": "trismegistus",
+      "output": "plan_candidate"
+    },
+    "megistus.lower_code": {
+      "recipient": "trismegistus",
+      "output": "implementation_candidate"
+    },
+    "megistus.trace_wire": {
+      "recipient": "trismegistus",
+      "output": "wire_trace"
+    },
+    "megistus.root": {
+      "recipient": "trismegistus",
+      "output": "root_claim"
+    },
+    "megistus.repair_premise": {
+      "recipient": "trismegistus",
+      "output": "bounded_repair"
+    },
+    "megistus.reader": {
+      "recipient": "trismegistus",
+      "output": "reader_claim"
+    },
+    "megistus.join": {
+      "recipient": "trismegistus",
+      "output": "join_claim"
+    },
+    "reader.execute": {
+      "recipient": "bound reader",
+      "output": "actual_effect"
+    },
+    "ada.rejoin": {
+      "recipient": "lovelace",
+      "output": "saved_return"
+    }
+  },
+  "Execution": {
+    "Admission": {
+      "after": [],
+      "lanes": [
+        [
+          "ROOT",
+          "chiron.install horus.admit horus.port_contract horus.epochs"
+        ]
+      ]
+    },
+    "Testgen": {
+      "after": [
+        "Admission"
+      ],
+      "lanes": [
+        [
+          "ROOT",
+          "@test @integration"
+        ],
+        [
+          "EACH_CARD",
+          "horus.swarm_dispatch @test"
+        ]
+      ]
+    },
+    "Featuregen": {
+      "after": [
+        "Testgen"
+      ],
+      "lanes": [
+        [
+          "EACH_CARD",
+          "horus.swarm_dispatch @plan @code horus.epoch_join horus.epoch_qualify"
+        ]
+      ]
+    },
+    "Wiring": {
+      "after": [
+        "Featuregen"
+      ],
+      "lanes": [
+        [
+          "ROOT",
+          "horus.swarm_collect"
+        ],
+        [
+          "EACH_EDGE",
+          "horus.wire",
+          "ROOT"
+        ],
+        [
+          "GRAPH",
+          "@wire",
+          "EACH_EDGE"
+        ]
+      ]
+    },
+    "Examination": {
+      "after": [
+        "Wiring"
+      ],
+      "lanes": [
+        [
+          "ROOT",
+          "examiner.independent @root horus.root_join"
+        ]
+      ]
+    },
+    "Delivery": {
+      "after": [
+        "Examination"
+      ],
+      "lanes": [
+        [
+          "ROOT",
+          "horus.reduce horus.deliver"
+        ]
+      ]
+    }
+  },
+  "Healing": {
+    "entry": "Ada saves exact failed execution ticket",
+    "return": "Ada rechecks saved execution position with new attempt",
+    "lanes": [
+      [
+        "CUT",
+        "horus.settle canary.settle reaper.inquire"
+      ],
+      [
+        "OWNER",
+        "@repair horus.flash horus.reopen"
+      ],
+      [
+        "EACH_READER",
+        "canary.expected reader.execute canary.actual @reader"
+      ],
+      [
+        "JOIN",
+        "horus.epoch_join @join canary.settle ada.rejoin"
+      ]
+    ]
+  },
+  "loops": {
+    "hecate": "hecate.expand jacquard.bind hecate.reduce hecate.converge",
+    "test": "@hecate megistus.testgen megistus.up megistus.down megistus.test_gate",
+    "integration": "megistus.root_integration_testgen megistus.up megistus.down megistus.gates",
+    "plan": "megistus.lower_plan megistus.up megistus.down megistus.plan",
+    "code": "megistus.lower_code megistus.up megistus.down megistus.code",
+    "wire": "megistus.trace_wire megistus.up megistus.down megistus.wire_gate",
+    "root": "megistus.root megistus.up megistus.down megistus.gates",
+    "repair": "@hecate megistus.repair_premise megistus.up megistus.down megistus.gates",
+    "reader": "megistus.reader megistus.up megistus.down megistus.gates",
+    "join": "megistus.join megistus.up megistus.down megistus.gates"
+  },
+  "branches": {
+    "material_rivals": "janus.compare",
+    "stall": "horus.intervene",
+    "blocked": "horus.defer",
+    "released": "horus.resume",
+    "terminal_hold": "horus.partial",
+    "descendants_required": "horus.reproduce"
+  },
+  "directions": {
+    "hecate.expand": "E-T1 five invariants in sequence, E-T2 assess L0–L5, E-T3 six judgments and exhaustion",
+    "hecate.reduce": "R-T1 authorized reduction governed throughout by R-T2 five invariants, R-T3 judgments and preservation",
+    "megistus.up": "Trace actual consumption upward and challenge parent sufficiency",
+    "megistus.down": "Return the smallest bounded correction downward and revisit changed dependencies"
+  },
+  "guards": {
+    "hecate": [
+      "current_expansion",
+      "preservation",
+      "search_exhausted"
+    ],
+    "megistus": [
+      "G1",
+      "G2",
+      "G3",
+      "G4",
+      "G5",
+      "G6"
+    ],
+    "flash": [
+      "finding",
+      "grant",
+      "owner",
+      "original_revision"
+    ],
+    "return": [
+      "caller_ticket",
+      "healing_run",
+      "revision",
+      "consumed"
+    ],
+    "tiers": {
+      "hecate.expand": [
+        "E-T1",
+        "E-T2",
+        "E-T3"
+      ],
+      "hecate.reduce": [
+        "R-T1",
+        "R-T2",
+        "R-T3"
+      ]
+    }
+  },
+  "handoff": {
+    "execution_fault": "suspend ticket → Healing.CUT",
+    "repeat": "counterexample + changed premise → restart enclosing macro",
+    "repair_failed": "save failed revision → Healing.CUT",
+    "rejoin": "consume exact child once → fresh attempt at original execution position",
+    "admission": "all positions accepted and all healing children returned → Nexus"
+  }
+}

@@ -1,0 +1,28 @@
+# Calling convention
+
+## Admission and compilation
+
+The input manifest names the commission, authority revision, execution run, Jacquard card occurrences and crossing occurrences. Each crossing has its own ID even when endpoints repeat. IDs are stable source addresses supplied by the host. Use [the example](../../../tests/commission.json) for the JSON shape. A manifest without a healing call selects Execution.
+
+An Execution job waits for all predecessor jobs to be admitted. Independent lanes may overlap. Each instruction names its immediate prerequisites. The graph join includes collection even for a commission without crossings. Root Testgen and integration tests remain distinct. Bind every generated case to its frozen source, oracle and actual observation before declaring test coverage.
+
+## Ouroboros
+
+Horus issues a job immediately to Ada. Before dispatch Ada selects an enabled instruction and binds the local prediction, the job-level prediction, recipient, remaining allowance and conditional returns. Horus arms the return before granting the effect. Each recipient returns to Ada. Ada compares imminent progress and epochal progress, preserves healthy ownership, reconciles uncertain effects and chooses the next lawful move. Admission of the whole job returns control through Nexus. A worker stopping cannot close an unresolved job.
+
+The host records Supergit identity and expected Canary placements before operations, actual reads at consumption and a settlement matrix at each cut. Hooks do not recursively invoke themselves. Treat absent evidence as a verification duty. Preserve one compact session export. If volatile state disappears, reconcile surviving effects before redispatch.
+
+## Healing and re-entry
+
+Add a healing object containing a fresh run ID, a caller copied from the suspended Execution instruction, an owner card, original revision and an ordered list of affected reader occurrences. The caller adds its attempt and ticket to the execution address. The compiler checks the address against a fresh expansion. Horus checks ticket ownership against the live suspended slot. The owner may differ from the caller.
+
+1. Settle the reached population including contrary successes, missing observations and blocked readers. Canary compares expected and actual. Reaper identifies the supported cause.
+2. Bind the original promise through Jacquard. Expand and reduce the repair premise through Triple Hecate. Run Megistus in both directions. Release Flash Healing only with a current finding, owner, original revision and repair grant.
+3. Reopen the affected readers, watched absences and joins. For each reader, place the expected observation, execute the actual reader, observe the read and judge the crossing. Recompose the parent and settle again.
+4. Ada checks the child identity, exact caller ticket, corrected revision and consumption. Atomically consume that return once. Dispatch a fresh attempt at the saved Execution position with the original operand and updated revision. Only a successful recheck advances it. Quarantine stale, conflicting or swapped returns. Reconcile duplicate delivery without repeating effects.
+
+## Convergence and exceptional routes
+
+At each macro gate, use the restart address for a counterexample with a materially different premise. Triple Hecate performs expansion tiers E-T1 through E-T3 and authorized reduction tiers R-T1 through R-T3. Require current expansion, preservation and bounded exhaustion. Megistus checks necessity, sufficiency, discrimination, composition, reconstruction and closure on one current claim. All six must pass. A failed correction returns to settlement with the failed revision and requires a fresh diagnosis and grant.
+
+For material rivals call Janus. For a stalled crossing invoke Horus intervention under Ada's decision. Preserve blocks through deferral and resume only on a changed prerequisite. A terminal hold produces a partial result with the debt intact. Reproduction requires a separate commission condition. Each branch returns to its saved caller. Keep unaffected siblings eligible.

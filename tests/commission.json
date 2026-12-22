@@ -1,0 +1,7 @@
+{
+  "commission": "example",
+  "authority": "revision-1",
+  "execution": "construction-1",
+  "cards": ["producer", "reader"],
+  "crossings": [{"id": "first", "from": "producer", "to": "reader"}]
+}
