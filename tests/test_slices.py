@@ -91,7 +91,8 @@ class Slices(unittest.TestCase):
             self.assertNotIn(part, maker)
         for part in ('| Maker | maker |', '| Colour |', 'R03 •', 'Let it dry', '| RB-02-painter |'):
             self.assertIn(part, painter)
-        self.assertLess(len(painter), len(SPEC))
+        for name in ('maker', 'painter', 'ROOT'):
+            self.assertLess(len(self.text(name)), len(SPEC))
 
     def test_a_removed_rule_stops_dispatch(self):
         index = self.admit(SPEC.replace('R02 • Order • all epochs. Keep order.\n', ''))
@@ -106,7 +107,8 @@ class Slices(unittest.TestCase):
     def test_an_edit_changes_only_the_keys_and_epochs_that_use_the_piece(self):
         a = self.admit()
         b = self.admit(SPEC.replace('Let it dry.', 'Let it dry twice.'), name='b')
-        self.assertEqual(slices.changed(self.dir/'a', self.dir/'b'), ['painter'])
+        # The root position holds every rule, so it reaches what R03 names as well.
+        self.assertEqual(slices.changed(self.dir/'a', self.dir/'b'), ['ROOT', 'painter'])
         moved = set(a['pieces']) ^ set(b['pieces'])
         self.assertEqual(len(moved), 2)
         self.assertEqual(len({r.split('@')[0] for r in moved}), 1, 'same key, new revision')

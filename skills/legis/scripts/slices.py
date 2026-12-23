@@ -150,12 +150,10 @@ def select(pieces, epoch):
 
 
 def root(pieces):
-    """The whole-product position: shared contracts and rules, not the per-epoch rows."""
+    """The whole-product position: every rule and shared contract, not the per-epoch rows."""
     wanted = ('Port', 'Type', 'Consumer', 'Command', 'Quantity')
     start = [i for i, p in enumerate(pieces)
-             if (p['kind'] == 'rule' and ('Root' in p['text'].split('\n')[0].split('•')[1]
-                                          or 'all epochs' in p['text']))
-             or (p['kind'] == 'row' and p['columns'][0] in wanted)]
+             if p['kind'] == 'rule' or (p['kind'] == 'row' and p['columns'][0] in wanted)]
     return closure(pieces, start)
 
 
