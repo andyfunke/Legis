@@ -621,6 +621,77 @@ def page(report):
     return text
 
 
+def test_id(row):
+    return f"{row['feature']}::{row['test']}"
+
+
+def touched(plan):
+    """{test id: [product function it calls]}: a code scan of each test method for names it takes from
+    the product modules. No run, no trace: a name counts when the test file imports or qualifies it."""
+    result = {}
+    for feature in plan['features']:
+        root = Path(feature['tests'])
+        sources = {Path(m).stem for m in feature.get('modules', [])}
+        for src in feature['source']:
+            sources |= {p.stem for p in Path(src).rglob('*.py') if '__pycache__' not in p.parts}
+        for path in sorted(root.rglob('*.py')) if root.is_dir() else []:
+            tree = ast.parse(path.read_text())
+            alias = {}
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom) and (node.module or '').split('.')[-1] in sources:
+                    for a in node.names:
+                        alias[a.asname or a.name] = f"{node.module.split('.')[-1]}.{a.name}"
+                elif isinstance(node, ast.Import):
+                    for a in node.names:
+                        if a.name.split('.')[-1] in sources:
+                            alias[a.asname or a.name.split('.')[0]] = a.name.split('.')[-1]
+            for fn in (n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name.startswith('test')):
+                found = set()
+                for node in ast.walk(fn):
+                    if isinstance(node, ast.Name) and node.id in alias and '.' in alias[node.id]:
+                        found.add(alias[node.id])
+                    elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) \
+                            and alias.get(node.value.id, '').count('.') == 0 and node.value.id in alias:
+                        found.add(f"{alias[node.value.id]}.{node.attr}")
+                result[f"{feature['name']}::{fn.name}"] = sorted(found)
+    return result
+
+
+def fixture_api(plan):
+    """The public names the base tests import from the product (a code scan, sorted)."""
+    names = set()
+    for feature in plan['features']:
+        root = Path(feature['tests'])
+        sources = set()
+        for src in feature['source']:
+            sources |= {p.stem for p in Path(src).rglob('*.py') if '__pycache__' not in p.parts}
+        for path in sorted(root.rglob('*.py')) if root.is_dir() else []:
+            for node in ast.walk(ast.parse(path.read_text())):
+                if isinstance(node, ast.ImportFrom) and (node.module or '').split('.')[-1] in sources:
+                    names |= {f"{node.module.split('.')[-1]}.{a.name}" for a in node.names}
+    return sorted(names)
+
+
+def isis_fields(result, plan):
+    """The patch operator's view of a report: ids and the five counts. `plan['changed_tests']` lists the
+    tests a change row names; they leave `red` and `not_run` and count as changed. Nothing is hidden:
+    every other red or not_run test stays in its list."""
+    rows = result['rows']
+    named = set(plan.get('changed_tests', []))
+    red = sorted(test_id(r) for r in rows if r['status'] in ('red', 'hollow') and test_id(r) not in named)
+    not_run = sorted(test_id(r) for r in rows if r['status'] == 'not_run' and test_id(r) not in named)
+    changed = sorted(named & {test_id(r) for r in rows if r['status'] != 'green'}
+                     | {n for n in named if n not in {test_id(r) for r in rows}})
+    kinds = [c['kind'] for c in result['canaries']
+             if not c['cleared'] and f"{c['feature']}::{c['test']}" not in named]
+    canary = dict(missing=kinds.count('missing'), unexpected=kinds.count('unexpected'),
+                  unknown=kinds.count('unknown'))
+    return dict(red=red, not_run=not_run, changed_tests=changed, canary=canary,
+                counts=dict(red=len(red), not_run=len(not_run), changed_tests=len(changed),
+                            canary_missing=canary['missing'], canary_unexpected=canary['unexpected']),
+                touched=touched(plan), fixture_api=fixture_api(plan))
+
+
 def report(plan, out, options):
     record = dict(model_calls=0, heals=[], changes=[], edits=[], born=[])
     out = Path(out)
@@ -681,6 +752,7 @@ def report(plan, out, options):
     result['frozen'] = 'taken by this run' if taken_now else 'frozen.json'
     result['audits'] = [json.loads(p.read_text()) for p in sorted((out/'audits').glob('*.json'))]
     result['files'] = product_files(plan)
+    result['isis'] = isis_fields(result, plan)
     (out/'report.json').write_text(json.dumps(result, indent=1, sort_keys=True))
     (out/'report.md').write_text(page(result))
     return result

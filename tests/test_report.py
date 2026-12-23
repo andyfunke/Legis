@@ -154,6 +154,28 @@ class Report(unittest.TestCase):
         self.assertEqual(rows['d', 'test_hollow.T.test_true'], 'hollow')
         self.assertEqual(rows['e', 'test_absent.T.test_g'], 'not_run')
 
+    def test_isis_fields_count_not_run_and_changed_tests(self):
+        self.green_pair()
+        a = self.dir/'a/tests'
+        self.write(a/'test_skip.py', 'import unittest\nclass S(unittest.TestCase):\n'
+                   "    @unittest.skip('later')\n    def test_later(self):\n        pass\n")
+        self.write(a/'test_gone.py', 'import unittest\nfrom toy.nothing import x\n'
+                   'class G(unittest.TestCase):\n    def test_gone(self):\n        pass\n')
+        result = self.run_report(propose=False)
+        fields = result['isis']
+        self.assertEqual(sorted(fields['not_run']), ['a::test_gone.G.test_gone', 'a::test_skip.S.test_later'])
+        self.assertEqual(set(fields['counts']), {'red', 'not_run', 'changed_tests', 'canary_missing',
+                                                 'canary_unexpected'})
+        self.assertEqual(fields['counts']['not_run'], 2)
+        self.assertEqual(fields['counts']['canary_missing'], 2)
+        self.assertTrue(any(name.startswith('adds.') for name in fields['fixture_api']))
+        self.assertTrue(any(v for v in fields['touched'].values()))
+        self.plan['changed_tests'] = ['a::test_skip.S.test_later']
+        again = self.run_report(propose=False)['isis']
+        self.assertEqual(again['changed_tests'], ['a::test_skip.S.test_later'])
+        self.assertEqual(again['counts']['not_run'], 1)
+        self.assertEqual(again['counts']['canary_missing'], 1)
+
     @unittest.skipUnless(os.environ.get('TYPESCRIPT'), 'needs TYPESCRIPT')
     def test_a_typescript_red_is_reported_with_its_error_and_healed(self):
         self.write(self.dir/'t/src/sum.ts',
