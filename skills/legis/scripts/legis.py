@@ -64,17 +64,22 @@ def compile_rail(manifest):
 
     sets = {"EACH_CARD": ["card:" + c for c in cards],
             "EACH_EDGE": ["edge:" + e for e in edge_ids]}
-    jobs = {}
+    jobs, built, follows = {}, {}, {}
     for name, track in book["Execution"].items():
         jobs[name] = track["after"]
         ends = {}
         for label, program, *wait in track["lanes"]:
             deps = [address for p in wait for address in ends[p]]
-            ends[label] = [lane(name, scope, program, deps)
-                           for scope in sets.get(label, [label])] or deps
+            # A following job's lane waits for its own scope's lane in the followed job.
+            own = built[track["follows"]][label] if "follows" in track and label in sets else None
+            ends[label] = [lane(name, scope, program, deps + ([own[i]] if own else []))
+                           for i, scope in enumerate(sets.get(label, [label]))] or deps
+        built[name] = ends
+        if "follows" in track:
+            follows[name] = track["follows"]
 
     result = dict(identity=identity, population=source, nodes=nodes,
-                  branches=book["branches"], program="Execution", after=jobs)
+                  branches=book["branches"], program="Execution", after=jobs, follows=follows)
     if "healing" not in manifest:
         return result
     child = manifest["healing"]

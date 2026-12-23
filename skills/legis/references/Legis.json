@@ -14,17 +14,9 @@
       "recipient": "horus",
       "output": "epoch"
     },
-    "hecate.expand": {
+    "hecate.enumerate": {
       "recipient": "triple-hecate",
-      "output": "obligations"
-    },
-    "jacquard.bind": {
-      "recipient": "jacquard",
-      "output": "rubric"
-    },
-    "hecate.reduce": {
-      "recipient": "triple-hecate",
-      "output": "reduced_obligations"
+      "output": "case_list"
     },
     "megistus.testgen": {
       "recipient": "trismegistus",
@@ -41,6 +33,11 @@
     "megistus.code": {
       "recipient": "trismegistus",
       "output": "candidate_code"
+    },
+    "horus.run_suite": {
+      "recipient": "bound runner",
+      "output": "suite_run",
+      "script": "run_suite.py"
     },
     "horus.epoch_join": {
       "recipient": "horus",
@@ -76,7 +73,8 @@
     },
     "horus.flash": {
       "recipient": "horus",
-      "output": "changed_premise"
+      "output": "changed_premise",
+      "script": "spot_heal.py"
     },
     "horus.reopen": {
       "recipient": "horus",
@@ -146,10 +144,6 @@
       "recipient": "independent examiner",
       "output": "examiner_report"
     },
-    "hecate.converge": {
-      "recipient": "triple-hecate",
-      "output": "preserved_scope"
-    },
     "megistus.up": {
       "recipient": "trismegistus",
       "output": "counterexample_or_support"
@@ -206,6 +200,11 @@
         [
           "ROOT",
           "chiron.install horus.admit horus.port_contract horus.epochs"
+        ],
+        [
+          "CUT",
+          "horus.settle canary.settle reaper.inquire",
+          "ROOT"
         ]
       ]
     },
@@ -216,28 +215,41 @@
       "lanes": [
         [
           "ROOT",
-          "@test @integration"
+          "hecate.enumerate @test @integration"
         ],
         [
           "EACH_CARD",
-          "horus.swarm_dispatch @test"
+          "horus.swarm_dispatch hecate.enumerate @test"
+        ],
+        [
+          "CUT",
+          "horus.settle canary.settle reaper.inquire",
+          "ROOT",
+          "EACH_CARD"
         ]
       ]
     },
-    "Featuregen": {
+    "Build": {
       "after": [
+        "Admission",
         "Testgen"
       ],
+      "follows": "Testgen",
       "lanes": [
         [
           "EACH_CARD",
-          "horus.swarm_dispatch @plan @code horus.epoch_join horus.epoch_qualify"
+          "horus.swarm_dispatch @plan @code horus.run_suite horus.epoch_join horus.epoch_qualify"
+        ],
+        [
+          "CUT",
+          "horus.settle canary.settle reaper.inquire",
+          "EACH_CARD"
         ]
       ]
     },
     "Wiring": {
       "after": [
-        "Featuregen"
+        "Build"
       ],
       "lanes": [
         [
@@ -253,6 +265,13 @@
           "GRAPH",
           "@wire",
           "EACH_EDGE"
+        ],
+        [
+          "CUT",
+          "horus.settle canary.settle reaper.inquire",
+          "ROOT",
+          "EACH_EDGE",
+          "GRAPH"
         ]
       ]
     },
@@ -263,7 +282,12 @@
       "lanes": [
         [
           "ROOT",
-          "examiner.independent @root horus.root_join"
+          "horus.run_suite examiner.independent @root horus.root_join"
+        ],
+        [
+          "CUT",
+          "horus.settle canary.settle reaper.inquire",
+          "ROOT"
         ]
       ]
     },
@@ -274,7 +298,17 @@
       "lanes": [
         [
           "ROOT",
-          "horus.reduce horus.deliver"
+          "horus.reduce"
+        ],
+        [
+          "CUT",
+          "horus.settle canary.settle reaper.inquire",
+          "ROOT"
+        ],
+        [
+          "DELIVER",
+          "horus.deliver",
+          "CUT"
         ]
       ]
     }
@@ -289,7 +323,7 @@
       ],
       [
         "OWNER",
-        "@repair horus.flash horus.reopen"
+        "@repair horus.flash horus.run_suite horus.reopen"
       ],
       [
         "EACH_READER",
@@ -302,14 +336,13 @@
     ]
   },
   "loops": {
-    "hecate": "hecate.expand jacquard.bind hecate.reduce hecate.converge",
-    "test": "@hecate megistus.testgen megistus.up megistus.down megistus.test_gate",
+    "test": "megistus.testgen megistus.up megistus.down megistus.test_gate",
     "integration": "megistus.root_integration_testgen megistus.up megistus.down megistus.gates",
     "plan": "megistus.lower_plan megistus.up megistus.down megistus.plan",
     "code": "megistus.lower_code megistus.up megistus.down megistus.code",
     "wire": "megistus.trace_wire megistus.up megistus.down megistus.wire_gate",
     "root": "megistus.root megistus.up megistus.down megistus.gates",
-    "repair": "@hecate megistus.repair_premise megistus.up megistus.down megistus.gates",
+    "repair": "megistus.repair_premise megistus.up megistus.down megistus.gates",
     "reader": "megistus.reader megistus.up megistus.down megistus.gates",
     "join": "megistus.join megistus.up megistus.down megistus.gates"
   },
@@ -322,17 +355,11 @@
     "descendants_required": "horus.reproduce"
   },
   "directions": {
-    "hecate.expand": "E-T1 five invariants in sequence, E-T2 assess L0–L5, E-T3 six judgments and exhaustion",
-    "hecate.reduce": "R-T1 authorized reduction governed throughout by R-T2 five invariants, R-T3 judgments and preservation",
+    "hecate.enumerate": "Enumerate the cases this entry's tests must cover, from its specification slice only. No reduction, convergence, judgment or repeat. Write one bounded case list to a file and return its reference.",
     "megistus.up": "Trace actual consumption upward and challenge parent sufficiency",
     "megistus.down": "Return the smallest bounded correction downward and revisit changed dependencies"
   },
   "guards": {
-    "hecate": [
-      "current_expansion",
-      "preservation",
-      "search_exhausted"
-    ],
     "megistus": [
       "G1",
       "G2",
@@ -352,19 +379,7 @@
       "healing_run",
       "revision",
       "consumed"
-    ],
-    "tiers": {
-      "hecate.expand": [
-        "E-T1",
-        "E-T2",
-        "E-T3"
-      ],
-      "hecate.reduce": [
-        "R-T1",
-        "R-T2",
-        "R-T3"
-      ]
-    }
+    ]
   },
   "handoff": {
     "execution_fault": "suspend ticket → Healing.CUT",

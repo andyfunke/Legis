@@ -1,0 +1,554 @@
+"""Run every feature's tests, the wiring checks and the root suite; write one report.
+
+Plain code. A model is called only for a red, through the commands you give, and its packet holds
+that failing test, its error and the code it touches. A green run calls nothing.
+
+usage: report.py PLAN.json --out DIR [--propose CMD] [--pick CMD] [--correct CMD]
+                 [--author NAME] [--jobs 4] [--cap 3] [--freeze]
+
+--freeze only records the hash of every test file in DIR/frozen.json; run it once the tests are
+written and before any code. Without that file the first report takes it and says so.
+
+A Canary is raised for every red, every test missing from the run and every test file that no
+longer matches its frozen hash, with the hash key, who changed it and the step. "Who" comes from
+PLAN "edits": [{"file": PATH, "by": NAME, "step": STEP}] and from this script's own corrections;
+otherwise it reads "unrecorded". With the Canary Patron beside Legis, each is also written to
+DIR/canary.sqlite as an expected read that did not match or did not happen.
+
+PLAN.json: {"features": [{"name": NAME, "tests": DIR, "source": [DIR, ...],
+            "modules": ["pkg/x.py"], "after": [NAME], "spec": SLICE_FILE, "keys": [KEY], "workspace": DIR}],
+            "edges": [[FROM, TO]], "advisories": [...]}
+The root suite is a feature too (name it ROOT). `source` is overlaid in order, the feature's own
+folder last. Each edge is checked by importing both ends' modules together.
+"workspace" is optional: its contents are laid in the temporary root beside source/ (src/ for
+TypeScript) and tests/, for files the tests read from the folder above them. It is never healed.
+
+--propose reads a spot_heal packet and prints {"patches": [...]}.
+--correct is asked about a red that healing left red. It must be a worker other than the code
+author. It reads {test, error, test_file, code, spec, keys} and prints {"contradicts": bool,
+"spec_key": KEY, "test_file": NEW_TEXT, "author": NAME, "why": TEXT}. The change is taken only if
+it cites one of the feature's keys, keeps every test, drops no assertion, adds no skip, leaves the
+other tests as they were and still fails with the module blanked.
+
+A test is green, red, hollow (passes with its module blanked) or not_run (missing, skipped or not
+loaded). Exit 0 only when every row is green, else 2.
+"""
+import argparse
+import ast
+import hashlib
+import importlib.util
+import json
+import re
+import shlex
+import shutil
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import run_suite                                                      # noqa: E402
+import spot_heal                                                      # noqa: E402
+
+SKIP = shutil.ignore_patterns('__pycache__', 'node_modules')
+TIMEOUT = 120
+
+
+def overlay(sources, target):
+    target.mkdir(parents=True, exist_ok=True)
+    for source in sources:
+        if Path(source).is_dir():
+            shutil.copytree(source, target, dirs_exist_ok=True, ignore=SKIP)
+
+
+def declared(tests):
+    """test id -> file, read from the test sources, so a test that never ran is still listed."""
+    found, root = {}, Path(tests)
+    for path in sorted(root.rglob('*')) if root.is_dir() else []:
+        rel = path.relative_to(root)
+        if path.name.startswith('test') and path.suffix == '.py':
+            module = '.'.join(rel.with_suffix('').parts)
+            try:
+                tree = ast.parse(path.read_text(encoding='utf-8'))
+            except (SyntaxError, ValueError):
+                found[module] = path
+                continue
+            for node in tree.body:
+                if isinstance(node, ast.ClassDef):
+                    for method in node.body:
+                        if isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)) \
+                                and method.name.startswith('test'):
+                            found[f'{module}.{node.name}.{method.name}'] = path
+        elif path.name.endswith('.test.ts'):
+            for name in re.findall(r'\b(?:test|it)\(\s*[\'"`](.+?)[\'"`]',
+                                   path.read_text(encoding='utf-8')):
+                found[name] = path
+    return found
+
+
+def sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def product_files(plan):
+    """Every source and test file the report ran."""
+    found = set()
+    for feature in plan['features']:
+        for root in list(feature['source']) + [feature['tests']]:
+            found |= {str(p.resolve()) for p in Path(root).rglob('*')
+                      if p.is_file() and '__pycache__' not in p.parts and 'node_modules' not in p.parts}
+    return sorted(found)
+
+
+def key(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:16] if path else None
+
+
+def place(case, work, feature):
+    """The innermost frame in the product, else in the tests."""
+    for name, line in reversed(case.get('frames') or []):
+        parts = Path(name).parts                      # the runner's own copy of the source
+        for i, part in reversed(list(enumerate(parts))):
+            if part in ('source', 'src') and (work/Path(*parts[i + 1:])).is_file():
+                return Path(*parts[i + 1:]).as_posix(), line
+    for name, line in reversed(case.get('frames') or []):
+        if Path(name).name.startswith('test') or '.test.' in name:
+            return Path(name).name, line
+    return None, None
+
+
+def check(feature):
+    """One row per test of one feature. No model."""
+    name, tests = feature['name'], feature['tests']
+    known = declared(tests)
+
+    def row(test, status, path=None, error=None, file=None, line=None):
+        return dict(feature=name, test=test, status=status, error=error, file=file, line=line,
+                    key=f'{name}/{test}@{key(path)}', spec_keys=feature.get('keys', []))
+
+    if not known:
+        return [row('(no test)', 'not_run', error='no test found in ' + str(tests))]
+    with tempfile.TemporaryDirectory() as temp:
+        work = (Path(temp)/'src').resolve()
+        overlay(feature['source'], work)
+        missing = [m for m in feature['modules'] if not (work/m).is_file()]
+        if missing or not feature['modules']:
+            why = 'no module written: ' + ', '.join(missing) if missing else 'no module named'
+            return [row(t, 'not_run', p, why) for t, p in known.items()]
+        space = feature.get('workspace')
+        normal = run_suite.run(tests, work, feature['modules'], timeout=TIMEOUT, workspace=space)
+        try:
+            blank = run_suite.run(tests, work, feature['modules'], blank=True, timeout=TIMEOUT,
+                                  workspace=space)
+        except (SyntaxError, ValueError) as error:
+            blank = []
+            if not any(c['result'] == 'failed' for c in normal):
+                return [row(t, 'not_run', p, f'blank check failed: {error}')
+                        for t, p in known.items()]
+        hollow = not any(c['result'] == 'failed' for c in blank)
+        rows, seen, broken = [], set(), {}
+        for case in normal:
+            if case['id'].startswith('unittest.loader.'):
+                broken[case['id'].split('.', 3)[-1]] = case.get('error')
+                continue
+            seen.add(case['id'])
+            status = dict(passed='hollow' if hollow else 'green', failed='red',
+                          skipped='not_run')[case['result']]
+            file, line = place(case, work, feature)
+            error = case.get('error') or dict(
+                hollow='passes with its module blanked', not_run='skipped').get(status)
+            rows.append(row(case['id'], status, known.get(case['id']), error, file, line))
+    for test, path in known.items():
+        if test not in seen:
+            why = next((e for m, e in broken.items() if test == m or test.startswith(m + '.')),
+                       None)
+            rows.append(row(test, 'not_run', path, why or 'did not run'))
+    return rows
+
+
+def dotted(module):
+    return module[:-3].replace('/', '.').removesuffix('.__init__')
+
+
+def wiring(edge, features):
+    """Both ends of a crossing import together."""
+    ends = [features[n] for n in edge]
+    name = '-'.join(edge)
+    row = dict(feature=name, test='wiring', status='green', error=None, file=None, line=None,
+               key=None, spec_keys=[])
+    with tempfile.TemporaryDirectory() as temp:
+        work = Path(temp)/'src'
+        for feature in ends:
+            overlay(feature['source'], work)
+        modules = [m for f in ends for m in f['modules'] if m.endswith('.py')]
+        missing = [m for m in modules if not (work/m).is_file()]
+        if missing:
+            return dict(row, status='not_run', error='no module written: ' + ', '.join(missing))
+        typed = [m for f in ends for m in f['modules'] if m.endswith(('.ts', '.tsx'))]
+        missing = [m for m in typed if not (work/m).is_file()]
+        if missing or not modules + typed:
+            why = 'no module written: ' + ', '.join(missing) if missing else 'no module named'
+            return dict(row, status='not_run', error=why)
+        commands = [f'"{sys.executable}" -B -c "import ' + ', '.join(map(dotted, modules)) + '"'] \
+            if modules else []
+        if typed:
+            (work/'package.json').write_text('{"type": "module"}')
+            commands.append('node --experimental-strip-types --no-warnings --input-type=module -e "'
+                            + ''.join(f"await import('./{m}');" for m in typed) + '"')
+        for command in commands:
+            code, out, err = spot_heal.command(command, work, timeout=TIMEOUT)
+            if code:
+                return dict(row, status='red', error=(out + err).strip()[-600:])
+    return row
+
+
+def run_all(plan, jobs, only=None):
+    features = {f['name']: f for f in plan['features']}
+    chosen = [f for f in plan['features'] if only is None or f['name'] in only]
+    edges = [e for e in plan.get('edges', []) if only is None or set(e) & set(only)]
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        rows = [r for found in pool.map(check, chosen) for r in found]
+        rows += list(pool.map(lambda e: wiring(e, features), edges))
+    return rows
+
+
+def method_source(path, test):
+    text = Path(path).read_text(encoding='utf-8')
+    parts = test.split('.')
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.ClassDef) and node.name == parts[-2]:
+            for method in node.body:
+                if getattr(method, 'name', None) == parts[-1]:
+                    return ast.get_source_segment(text, method)
+    return text
+
+
+def heal_one(feature, rows, row, options):
+    """Spot heal one red on a throwaway copy; a passing patch goes back to the source folder."""
+    with tempfile.TemporaryDirectory() as temp:
+        work = Path(temp)/'work'
+        if feature.get('workspace'):
+            shutil.copytree(feature['workspace'], work, ignore=SKIP)
+        overlay(feature['source'], work/'src')
+        shutil.copytree(feature['tests'], work/'tests', ignore=SKIP, dirs_exist_ok=True)
+        green = [r['test'] for r in rows
+                 if r['feature'] == feature['name'] and r['status'] == 'green']
+        found = declared(feature['tests']).get(row['test'])
+        if found and found.suffix == '.ts':
+            (work/'package.json').write_text('{"type": "module"}')
+            node = 'node --experimental-strip-types --no-warnings --test '
+            files = ' '.join(shlex.quote(p.relative_to(work).as_posix())
+                             for p in sorted((work/'tests').rglob('*.test.ts')))
+            only = lambda names: ' '.join(
+                shlex.quote('--test-name-pattern=^' + re.escape(n).replace('\\ ', ' ') + '$')
+                for n in names)
+            failing = f"{node}{only([row['test']])} {files}"
+            suite = f"{node}{only(green + [row['test']])} {files}"
+            source = found.read_text(encoding='utf-8')
+        else:
+            python = f'PYTHONPATH="src:tests:$PYTHONPATH" "{sys.executable}" -B -m unittest '
+            failing = python + row['test']
+            suite = python + ' '.join(green + [row['test']])
+            source = method_source(found, row['test']) if found else None
+        result = spot_heal.heal(work, failing, suite, ['tests'], options.propose,
+                                pick=options.pick, cap=options.cap, test=source)
+        if result['status'] == 'healed':
+            relative = result['node'].split('::')[0].removeprefix('src/')
+            owner = next((s for s in reversed(feature['source'])
+                          if (Path(s)/relative).is_file()), None)
+            if owner:
+                target = Path(owner)/relative
+                before = sha(target)
+                target.write_bytes((work/'src'/relative).read_bytes())
+                result['edit'] = dict(op='horus.flash', feature=feature['name'], by='spot heal',
+                                      file=str(target.resolve()), before=before, after=sha(target))
+            else:
+                result.update(status='set_aside', why='the node is not in a source folder')
+    return result
+
+
+def shape(text):
+    """test id suffix -> (parsed method, assertions, skips), and the file without its tests."""
+    tree, methods = ast.parse(text), {}
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef):
+            keep = []
+            for m in node.body:
+                if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)) \
+                        and m.name.startswith('test'):
+                    calls = [getattr(c.func, 'attr', '') for c in ast.walk(m)
+                             if isinstance(c, ast.Call)]
+                    asserts = sum(c.startswith('assert') or c == 'fail' for c in calls) + sum(
+                        isinstance(c, ast.Assert) for c in ast.walk(m))
+                    skips = 'skip' in ast.dump(m).lower()
+                    methods[f'{node.name}.{m.name}'] = (ast.dump(m), asserts, skips)
+                else:
+                    keep.append(m)
+            node.body = keep or [ast.Pass()]
+    return methods, ast.dump(tree)
+
+
+def refusal(before, after, short, reply, feature, author):
+    """Why a proposed test correction is not taken, or None."""
+    if reply.get('spec_key') not in feature.get('keys', []):
+        return 'cites no specification key of this feature'
+    if not reply.get('author') or reply['author'] == author:
+        return 'not written by someone other than the code author'
+    try:
+        old, rest = shape(before)
+        new, new_rest = shape(after)
+    except (SyntaxError, ValueError):
+        return 'the new test file does not parse'
+    if old.keys() != new.keys() or short not in new:
+        return 'adds or removes a test'
+    if any(old[k] != new[k] for k in old if k != short) or rest != new_rest:
+        return 'changes more than the one test'
+    if new[short][1] < old[short][1] or new[short][2]:
+        return 'loosens the test'
+    return None
+
+
+def correct(feature, row, options):
+    """Ask a second author whether the test contradicts the specification."""
+    path = declared(feature['tests']).get(row['test'])
+    if not path or path.suffix != '.py':
+        return None
+    before = path.read_text(encoding='utf-8')
+    with tempfile.TemporaryDirectory() as temp:
+        work = Path(temp)/'src'
+        overlay(feature['source'], work)
+        spec = feature.get('spec')
+        request = dict(
+            test=row['test'], error=row['error'], test_file=before, keys=feature.get('keys', []),
+            code={m: (work/m).read_text(encoding='utf-8') for m in feature['modules']},
+            spec=Path(spec).read_text(encoding='utf-8') if spec else '')
+        code, out, err = spot_heal.command(options.correct, temp, stdin=json.dumps(request),
+                                           timeout=600)
+        try:
+            reply = json.loads(out)
+            assert code == 0 and isinstance(reply, dict)
+        except (ValueError, AssertionError):
+            return dict(test=row['test'], taken=False, why=(out + err)[-300:])
+        if not reply.get('contradicts'):
+            return dict(test=row['test'], taken=False, why='test agrees with the specification')
+        after = reply.get('test_file') or ''
+        short = '.'.join(row['test'].split('.')[-2:])
+        why = refusal(before, after, short, reply, feature, options.author)
+        if not why:
+            trial = Path(temp)/'tests'
+            shutil.copytree(feature['tests'], trial, ignore=SKIP)
+            (trial/path.relative_to(feature['tests'])).write_text(after, encoding='utf-8')
+            blank = run_suite.run(trial, work, feature['modules'], blank=True, timeout=TIMEOUT,
+                                  workspace=feature.get('workspace'))
+            if {c['id']: c['result'] for c in blank}.get(row['test']) != 'failed':
+                why = 'passes with the module blanked'
+    change = dict(feature=feature['name'], test=row['test'], taken=not why, why=why,
+                  file=path.relative_to(feature['tests']).as_posix(),
+                  spec_key=reply.get('spec_key'), author=reply.get('author'),
+                  reason=reply.get('why'))
+    if not why:
+        change['before'] = method_source(path, row['test'])
+        was = sha(path)
+        path.write_text(after, encoding='utf-8')
+        change['edit'] = dict(op='test.correction', feature=feature['name'], by=reply['author'],
+                              file=str(path.resolve()), before=was, after=sha(path))
+        change['after'] = method_source(path, row['test'])
+    return change
+
+
+def mend(plan, rows, options, record):
+    """Heal only the reds, then rerun what they touch."""
+    features = {f['name']: f for f in plan['features']}
+    reds = [r for r in rows if r['status'] == 'red' and r['feature'] in features]
+    touched = set()
+    for row in reds:
+        feature = features[row['feature']]
+        current = {r['test']: r for r in check(feature)}
+        if current.get(row['test'], {}).get('status') != 'red':
+            continue                                    # an earlier patch fixed it
+        for turn in (1, 2):
+            found = heal_one(feature, list(current.values()), row, options)
+            record['model_calls'] += len(found.get('rounds', []))
+            record['heals'].append(dict(feature=row['feature'], test=row['test'],
+                                        status=found['status'], node=found.get('node'),
+                                        why=found.get('why'), rounds=found.get('rounds', [])))
+            if found.get('edit'):
+                record['edits'].append(found['edit'])
+            if found['status'] == 'healed':
+                touched.add(row['feature'])
+                break
+            if turn == 2 or not options.correct:
+                break
+            change = correct(feature, row, options)
+            record['model_calls'] += 1
+            if change:
+                record['changes'].append(change)
+                if change.get('edit'):
+                    record['edits'].append(change.pop('edit'))
+            if not change or not change['taken']:
+                break
+            touched.add(row['feature'])
+            current = {r['test']: r for r in check(feature)}
+            if current[row['test']]['status'] != 'red':
+                break
+    grew = True
+    while grew:                                        # everything that depends on a changed one
+        more = {n for n, f in features.items() if set(f.get('after', [])) & touched}
+        grew = not more <= touched
+        touched |= more
+    return touched
+
+
+def test_files(plan):
+    """'feature/relative path' -> (path, hash) of every file under a tests folder."""
+    found = {}
+    for feature in plan['features']:
+        root = Path(feature['tests'])
+        for path in sorted(root.rglob('*')) if root.is_dir() else []:
+            if path.is_file() and '__pycache__' not in path.parts:
+                found[f"{feature['name']}/{path.relative_to(root).as_posix()}"] = (path, key(path))
+    return found
+
+
+def freeze(plan, out):
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    frozen = {name: digest for name, (_, digest) in test_files(plan).items()}
+    (out/'frozen.json').write_text(json.dumps(frozen, indent=1, sort_keys=True))
+    return frozen
+
+
+def raised(plan, seen, rows, changes, author):
+    """The Canaries: reds, tests missing from the run, and changed frozen test files."""
+    now = {(r['feature'], r['test']): r for r in rows}
+    found = {}
+    for row in seen + rows:
+        if row['status'] in ('red', 'not_run'):
+            kind = 'red' if row['status'] == 'red' else 'missing'
+            last = now.get((row['feature'], row['test']), row)
+            found.setdefault((kind, row['feature'], row['test']), dict(
+                kind=kind, feature=row['feature'], test=row['test'], key=row['key'],
+                by=author, step='central report', error=row['error'],
+                cleared=last['status'] == 'green'))
+    files, frozen = test_files(plan), plan['frozen']
+    edits = {str(Path(e['file']).resolve()): e for e in plan.get('edits', [])}
+    taken = {f"{c['feature']}/{c['file']}": c for c in changes if c['taken']}
+    for name in sorted(set(files) | set(frozen)):
+        path, digest = files.get(name, (None, None))
+        if digest == frozen.get(name):
+            continue
+        feature, file = name.split('/', 1)
+        edit = edits.get(str(path.resolve())) if path else None
+        fix = taken.get(name)
+        found['changed', feature, file] = dict(
+            kind='changed', feature=feature, test=file, key=f'{name}@{digest}',
+            was=frozen.get(name), now=digest, cleared=False,
+            by=fix['author'] if fix else edit['by'] if edit else 'unrecorded',
+            step='report correction' if fix else edit['step'] if edit else 'unrecorded')
+    return list(found.values())
+
+
+def register(canaries, out):
+    """Write each into Canary's registry: what was expected, and what was read, if anything."""
+    path = HERE.parents[1]/'canary/scripts/canary.py'
+    if not path.is_file():
+        return 'no Canary Patron beside Legis: listed in this report only'
+    spec = importlib.util.spec_from_file_location('canary', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    registry = module.Canary(out, 'central-report', 'report')
+    for c in canaries:
+        consumer = f"{c['kind']}/{c['feature']}/{c['test']}"
+        expected = (c.get('was') or 'green').encode()
+        actual = None if c['kind'] == 'missing' or c.get('now', '') is None else (
+            c.get('now') or 'red').encode()
+        registry.declare(consumer, 'frozen-test', site='report')
+        with registry.transaction() as db:
+            attempt = 1 + db.execute('SELECT COUNT(*) FROM attempts WHERE consumer=?',
+                                     (consumer,)).fetchone()[0]
+        registry.register_attempt(consumer, attempt, {'frozen-test': module.digest(expected)})
+        if actual is not None:
+            registry.observe_read(consumer, 'frozen-test', attempt, actual, site='report')
+    return 'canary.sqlite'
+
+
+def page(report):
+    lines = ['# Test report', '', ' · '.join(f'{k} {v}' for k, v in report['summary'].items())
+             + f" · model calls {report['model_calls']}", '',
+             '| Feature | Test | Status | Where | Error |', '|---|---|---|---|---|']
+    order = dict(red=0, hollow=1, not_run=2, green=3)
+    for r in sorted(report['rows'], key=lambda r: (order[r['status']], r['feature'], r['test'])):
+        where = f"{r['file']}:{r['line']}" if r['file'] else ''
+        error = (r['error'] or '').strip().splitlines()[-1:] or ['']
+        lines.append(f"| {r['feature']} | {r['test']} | {r['status']} | {where} | "
+                     f"{error[0][:160].replace('|', '/')} |")
+    if report['canaries']:
+        lines += ['', f"## Canaries ({len(report['canaries'])})", '',
+                  '| Kind | Feature | Test or file | Key | By | Step | Cleared |',
+                  '|---|---|---|---|---|---|---|']
+        lines += [f"| {c['kind']} | {c['feature']} | {c['test']} | {c['key']} | {c['by']} | "
+                  f"{c['step']} | {'yes' if c['cleared'] else 'no'} |" for c in report['canaries']]
+    for title, items in (('Test corrections', report['changes']),
+                         ('Heals', report['heals']), ('Advisories', report['advisories'])):
+        if items:
+            lines += ['', '## ' + title, '']
+            lines += ['- ' + json.dumps({k: v for k, v in i.items() if k != 'rounds'}
+                                        if isinstance(i, dict) else i)[:600] for i in items]
+    return '\n'.join(lines) + '\n'
+
+
+def report(plan, out, options):
+    record = dict(model_calls=0, heals=[], changes=[], edits=[])
+    out = Path(out)
+    baseline = out/'frozen.json'
+    taken_now = not baseline.is_file()
+    frozen = freeze(plan, out) if taken_now else json.loads(baseline.read_text())
+    plan = dict(plan, frozen=frozen)
+    rows = run_all(plan, options.jobs)
+    seen = list(rows)
+    if options.propose and any(r['status'] == 'red' for r in rows):
+        touched = mend(plan, rows, options, record)
+        if touched:
+            again = run_all(plan, options.jobs, touched)
+            rerun = {(r['feature'], r['test']) for r in again}
+            rows = [r for r in rows if (r['feature'], r['test']) not in rerun] + again
+            rows = run_all(plan, options.jobs)          # everything once at the end
+    summary = {s: sum(r['status'] == s for r in rows)
+               for s in ('green', 'red', 'hollow', 'not_run')}
+    result = dict(rows=rows, summary=summary, green=bool(rows) and summary['green'] == len(rows),
+                  advisories=plan.get('advisories', []), **record)
+    result['canaries'] = raised(plan, seen, rows, record['changes'], options.author)
+    result['canary_registry'] = register(result['canaries'], out)
+    result['frozen'] = 'taken by this run' if taken_now else 'frozen.json'
+    result['files'] = product_files(plan)
+    (out/'report.json').write_text(json.dumps(result, indent=1, sort_keys=True))
+    (out/'report.md').write_text(page(result))
+    return result
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('plan')
+    parser.add_argument('--out', required=True)
+    for name in ('--propose', '--pick', '--correct'):
+        parser.add_argument(name)
+    parser.add_argument('--author', default='code author')
+    parser.add_argument('--jobs', type=int, default=4)
+    parser.add_argument('--cap', type=int, default=3)
+    parser.add_argument('--freeze', action='store_true')
+    options = parser.parse_args(argv)
+    plan = json.loads(Path(options.plan).read_text())
+    if options.freeze:
+        print(json.dumps(dict(frozen=len(freeze(plan, options.out)))))
+        return 0
+    result = report(plan, options.out, options)
+    print(json.dumps(dict(result['summary'], canaries=len(result['canaries']),
+                          model_calls=result['model_calls'],
+                          report=str(Path(options.out)/'report.md'))))
+    return 0 if result['green'] else 2
+
+
+if __name__ == '__main__':
+    sys.exit(main())
