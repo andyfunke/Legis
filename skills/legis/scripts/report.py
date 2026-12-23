@@ -470,7 +470,11 @@ def page(report):
             lines += ['', '## ' + title, '']
             lines += ['- ' + json.dumps({k: v for k, v in i.items() if k != 'rounds'}
                                         if isinstance(i, dict) else i)[:600] for i in items]
-    return '\n'.join(lines) + '\n'
+    text = '\n'.join(lines) + '\n'
+    if report.get('audits'):
+        import audit                                  # Ariadne's records stay in the one report
+        text += audit.block(report['audits'])
+    return text
 
 
 def report(plan, out, options):
@@ -496,6 +500,7 @@ def report(plan, out, options):
     result['canaries'] = raised(plan, seen, rows, record['changes'], options.author)
     result['canary_registry'] = register(result['canaries'], out)
     result['frozen'] = 'taken by this run' if taken_now else 'frozen.json'
+    result['audits'] = [json.loads(p.read_text()) for p in sorted((out/'audits').glob('*.json'))]
     (out/'report.json').write_text(json.dumps(result, indent=1, sort_keys=True))
     (out/'report.md').write_text(page(result))
     return result

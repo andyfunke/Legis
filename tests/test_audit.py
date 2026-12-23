@@ -1,0 +1,233 @@
+"""Ariadne's audit: planted states and classes, what is refused, and when she is not called."""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parents[1]/'skills/legis/scripts'
+sys.path.insert(0, str(SCRIPTS))
+import audit
+
+LANE = 'Build/card:a'
+
+
+def session(active=False, held=None, complete=False, failures=(), accepted=None, gaps=None):
+    state = dict(identity=dict(execution='e1'), complete=complete, active={}, deferred={},
+                 accepted=accepted or {}, gate_failures=list(failures), history=[], ledger=[])
+    if active:
+        state['active']['t1'] = dict(lane=LANE, address=LANE + '/03', operator='megistus.code',
+                                     phase='execute', attempt=1)
+    if held:
+        state['deferred'][LANE] = dict(address=LANE + '/03', **held)
+    if gaps:
+        state['spec_gaps'] = gaps
+    return state
+
+
+def row(status, test='T.test_x', feature='a', key='a/T.test_x@111', error=None):
+    return dict(feature=feature, test=test, status=status, key=key, error=error, spec_keys=[])
+
+
+def report(*rows, heals=(), canaries=()):
+    return dict(rows=list(rows), green=all(r['status'] == 'green' for r in rows),
+                heals=list(heals), canaries=list(canaries))
+
+
+def stuck(r):
+    return dict(feature=r['feature'], test=r['test'], status='set_aside')
+
+
+def run(ask=None, **o):
+    base = dict(state={}, report=None, previous=None, manifest=None, subject=None, beats={},
+                now=1000.0, budget=30, returned=[], unconsumed=[], env=None, doctrine=None,
+                spec=None, asked=None, reply=None, canaries=None, changed=None, modules=None)
+    base.update(o)
+    return audit.audit(base, ask)
+
+
+class Calls:
+    def __init__(self, **reply):
+        self.reply, self.packets = reply, []
+
+    def __call__(self, packet):
+        self.packets.append(packet)
+        return self.reply
+
+
+def field(record, name):
+    return record[name]['value']
+
+
+def red_after_heal(error='AssertionError: 1 != 2', **more):
+    r = row('red', error=error)
+    good = row('green', test='T.test_y')
+    return dict(report=report(r, good, heals=[stuck(r)]), **more)
+
+
+class NotCalled(unittest.TestCase):
+    def test_a_green_finished_run_makes_no_record_and_no_call(self):
+        calls = Calls()
+        self.assertIsNone(run(calls, state=session(complete=True), report=report(row('green'))))
+        self.assertEqual(calls.packets, [])
+
+    def test_an_ordinary_red_goes_to_spot_heal_not_to_her(self):
+        self.assertIsNone(run(Calls(), report=report(row('red'))))
+
+    def test_a_live_run_makes_no_record(self):
+        self.assertIsNone(run(Calls(), state=session(active=True), beats={'t1': 990.0}))
+
+
+class States(unittest.TestCase):
+    def state(self, **o):
+        return run(asked='what happened', **o)
+
+    def test_running_needs_a_progress_mark_and_means_wait(self):
+        record = self.state(state=session(active=True), beats={'t1': 990.0})
+        self.assertEqual((field(record, 'State'), record['next_action'], record['repair_allowed']),
+                         ('Running', 'wait', False))
+
+    def test_a_dead_worker_that_looks_running_is_dropped(self):
+        record = self.state(state=session(active=True), beats={'t1': 100.0})
+        self.assertEqual(field(record, 'State'), 'Dropped')
+
+    def test_an_open_ticket_with_no_progress_mark_stays_open(self):
+        record = self.state(state=session(active=True))
+        self.assertEqual(field(record, 'State'), 'Open')
+        self.assertIn('State', record['open'])
+        self.assertFalse(record['repair_allowed'])
+
+    def test_held_with_nothing_to_release_it_is_deadlocked(self):
+        record = self.state(state=session(held=dict(reason='x', reconcile=False)))
+        self.assertEqual(field(record, 'State'), 'Deadlocked')
+
+    def test_held_with_an_unknown_effect_is_timed_out_unreconciled(self):
+        record = self.state(state=session(held=dict(reason='stalled: no tokens', reconcile=True)))
+        self.assertEqual(field(record, 'State'), 'Timed-Out-Unreconciled')
+
+    def test_a_reply_never_consumed_is_silent_complete(self):
+        record = self.state(state=session(active=True), returned=['t1'])
+        self.assertEqual(field(record, 'State'), 'Silent-Complete')
+
+
+class Classes(unittest.TestCase):
+    PASSED = report(row('green'))
+
+    def test_direct_regression(self):
+        record = run(previous=self.PASSED, changed=['a.py'], modules=['a.py'], **red_after_heal())
+        self.assertEqual((field(record, 'Class'), record['Class']['by']),
+                         ('Regression (Direct)', 'code'))
+
+    def test_collateral_regression(self):
+        record = run(previous=self.PASSED, changed=['b.py'], modules=['a.py'], **red_after_heal())
+        self.assertEqual(field(record, 'Class'), 'Regression (Collateral)')
+
+    def test_substrate_drift(self):
+        record = run(previous=self.PASSED, changed=[], env=[{'python': '3.12'}, {'python': '3.13'}],
+                     **red_after_heal())
+        self.assertEqual(field(record, 'Class'), 'Substrate Drift')
+
+    def test_never_built(self):
+        record = run(asked='why', report=report(row('not_run', error='no module written: a.py'),
+                                                row('green', feature='b')))
+        self.assertEqual((field(record, 'Class'), field(record, 'Canary Status')),
+                         ('Never-Built', 'Missing'))
+
+    def test_a_canary_that_cannot_tell_pass_from_fail_is_an_evidence_defect(self):
+        record = run(state=session(held=dict(reason='x', reconcile=False)),
+                     report=report(row('hollow'), row('green', feature='b')), asked='why')
+        self.assertEqual((field(record, 'Canary Status'), field(record, 'Class'),
+                          record['next_action']),
+                         ('Non-Discriminating', 'Evidence Defect', 'fix test'))
+
+    def test_an_explicit_canary_without_separating_controls_is_downgraded(self):
+        canary = dict(scope='a/T.test_x', revision='a/T.test_x@111', result='pass',
+                      controls=dict(valid='pass', invalid='pass'))
+        record = run(canaries=[canary], **red_after_heal())
+        self.assertEqual(field(record, 'Canary Status'), 'Non-Discriminating')
+        stale = run(canaries=[dict(canary, revision='old')], **red_after_heal())
+        self.assertEqual(field(stale, 'Canary Status'), 'Stale')
+        blocked = run(canaries=[dict(canary, result='blocked')], **red_after_heal())
+        self.assertEqual(field(blocked, 'Canary Status'), 'Blocked')
+
+    def test_an_edited_frozen_test_is_an_evidence_defect(self):
+        changed = dict(kind='changed', feature='a', test='tests/test_a.py', was='1', now='2',
+                       by='judge', cleared=False)
+        record = run(report=report(row('green'), canaries=[changed]))
+        self.assertEqual(field(record, 'Class'), 'Evidence Defect')
+
+    def test_spec_hole_recorded_by_a_gate(self):
+        failures = [dict(address=LANE + '/03', gates=['G2'], edited=False)]
+        state = session(held=dict(reason='x', reconcile=False), failures=failures,
+                        accepted={'Build/card:b/03': {}},
+                        gaps=[dict(address=LANE + '/03', judgment='G2', note='two readings')])
+        record = run(state=state)
+        self.assertEqual(field(record, 'Class'), 'Spec Hole (Undetermined)')
+
+    def test_spec_hole_from_a_worker_needs_the_specification_words(self):
+        with tempfile.TemporaryDirectory() as temp:
+            spec = Path(temp)/'slice.md'
+            spec.write_text('R7 The index lists messages newest first.')
+            answer = dict(value='Spec Hole (Undisclosed)', rival='Never-Built', witnesses=['W1'])
+            good = run(Calls(**{'class': dict(answer, spec_quote='lists messages newest first')}),
+                       spec=[str(spec)], state=session(held=dict(reason='x', reconcile=False)),
+                      **red_after_heal())
+            bad = run(Calls(**{'class': dict(answer, spec_quote='sorted by sender name')}),
+                      spec=[str(spec)], **red_after_heal())
+        self.assertEqual(field(good, 'Class'), 'Spec Hole (Undisclosed)')
+        self.assertEqual(good['next_action'], 'revise spec')
+        self.assertEqual(field(bad, 'Class'), 'Open')
+
+    def test_regression_is_refused_without_a_prior_pass(self):
+        calls = Calls(**{'class': dict(value='Regression (Direct)', witnesses=['W1'])})
+        record = run(calls, **red_after_heal())
+        self.assertEqual(field(record, 'Class'), 'Open')
+        self.assertIn('no prior verified pass', record['refused'][0]['why'])
+        self.assertNotIn('Regression (Direct)', calls.packets[0]['questions']['class']['one_of'])
+        self.assertIsNone(record['next_action'])
+        self.assertEqual(record['model_calls'], 1)
+
+    def test_a_claim_with_no_real_witness_stays_open(self):
+        answer = dict(value='Never-Built', witnesses=['W99'])
+        record = run(Calls(**{'class': answer}), **red_after_heal())
+        self.assertEqual(field(record, 'Class'), 'Open')
+
+
+class Admissions(unittest.TestCase):
+    ACCEPTED = {LANE + '/06': dict(G1='PASS', actor='worker:9', notes='Edits made in test_a.py'),
+                'Build/card:b/01': {}}
+
+    def test_an_admitting_gate_is_flagged_only_on_its_own_words(self):
+        state = session(held=dict(reason='x', reconcile=False), accepted=self.ACCEPTED)
+        manifest = dict(crossings=[dict(id='ab', **{'from': 'a', 'to': 'b'})])
+        calls = Calls(admitted_defects=[
+            dict(witness='W4', quote='Edits made in test_a.py', defect='edited what it judged'),
+            dict(witness='W4', quote='removed every assertion', defect='invented')])
+        record = run(calls, state=state, manifest=manifest)
+        number = next(w['id'] for w in record['witnesses'] if w['name'].startswith('admitting'))
+        calls.reply['admitted_defects'][0]['witness'] = number
+        calls.reply['admitted_defects'][1]['witness'] = number
+        record = run(calls, state=state, manifest=manifest)
+        self.assertEqual([v['gate'] for v in record['Approval Point']['value']], [LANE + '/06'])
+        self.assertEqual(record['dependent_claims_to_reopen'], [LANE + '/06', 'Build/card:b/01'])
+        self.assertTrue(any('quote is not in' in r['why'] for r in record['refused']))
+
+
+class CentralReport(unittest.TestCase):
+    def test_the_record_goes_into_the_central_report_and_stays(self):
+        import report as central
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp)
+            plan = dict(features=[dict(name='a', tests=str(out/'none'), source=[], modules=[])])
+            options = type('O', (), dict(jobs=1, propose=None, author='x'))()
+            central.report(plan, out, options)
+            record = run(asked='why', report=json.loads((out/'report.json').read_text()))
+            audit.publish(record, out)
+            self.assertIn('## Audit:', (out/'report.md').read_text())
+            again = central.report(plan, out, options)
+            self.assertEqual(len(again['audits']), 1)
+            self.assertIn('## Audit:', (out/'report.md').read_text())
+
+
+if __name__ == '__main__':
+    unittest.main()
