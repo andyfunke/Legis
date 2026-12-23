@@ -8,7 +8,8 @@ import subprocess
 import threading
 from pathlib import Path
 
-HORUS = Path(os.environ.get('HORUS_SCRIPTS', '/home/claude/horus/skills/horus/scripts')) / 'isis_host.py'
+# Horus scripts: HORUS_SCRIPTS, else a sibling checkout named horus next to this repository.
+HORUS = Path(os.environ.get('HORUS_SCRIPTS') or Path(__file__).resolve().parents[2] / 'horus/skills/horus/scripts') / 'isis_host.py'
 FIXTURE = Path(__file__).resolve().parent / 'fixtures/tasks'
 
 

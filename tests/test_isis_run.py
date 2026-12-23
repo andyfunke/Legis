@@ -8,7 +8,11 @@ from types import SimpleNamespace
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / 'skills/legis/scripts'))
-import isis_stubs as S                                                # noqa: E402
+try:
+    import isis_stubs as S                                            # noqa: E402
+    S.mixin()
+except FileNotFoundError:
+    raise unittest.SkipTest('Horus scripts not found: set HORUS_SCRIPTS')
 import isis                                                           # noqa: E402
 import knot as K                                                      # noqa: E402
 
