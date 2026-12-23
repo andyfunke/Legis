@@ -1,0 +1,23 @@
+# Legis scripts
+
+Use these; write a new script only when none fits, then add it here and run `keys.py index`.
+Run any of them by name with `keys.py run NAME ...`, which refuses a script that changed
+without a new key. A step carries the script's key; a worker gets the command and its
+result, never the source. `SUPERGIT` names Supergit's `hashing.py` outside a materialized
+package; TypeScript work needs `TYPESCRIPT`, the installed `typescript` package.
+
+| Script | Does | Command | In | Out | Called by |
+|---|---|---|---|---|---|
+| `fetch.py` | Fetch and verify every locked Patron | `fetch.py LOCK PACKAGE` | lock | package | install |
+| `slices.py` | Keyed spec and doctrine pieces, manifest | `slices.py admit SPEC STORE NS`, `manifest SPEC NAME`, `changed A B` | spec | store, manifest | admission, every dispatch |
+| `keys.py` | The one resolver for pieces, doctrine, scripts | `keys.py resolve STORE REF`, `run`, `index` | key@revision | exact bytes | all |
+| `run_suite.py` | Suite run and blank run, Python and TypeScript | `run_suite.py SUITE SOURCE MODULE...` | suite, source | cases, verdict | `horus.run_suite` |
+| `spot_heal.py` | One-function repair loop | `spot_heal.py ROOT --failing CMD ...` | source, tests | patched file, record | `horus.flash` |
+| `ts_nodes.mjs` | TypeScript parser half | used by the two above | `.ts` | outline, blank | |
+| `work_queue.py` | Queue between a run and its workers | `work_queue.py Q list`, `finish ID:TOKENS` | requests | replies | the host |
+| `export.py` | Ledger and Canary matrix | `export.py PACKAGE SESSION OUT` | session folder | JSON | after a run |
+| `legis.py` | Compile the instruction order | `legis.py MANIFEST` | manifest | positions | Horus |
+
+Kept in Horus because it is the dispatcher itself: `legis_host.py`. Kept in Chiron:
+`dispatch.py` (package check and line transport). Not generalized: a driver's task wording
+for each operator and its mechanical positions; those remain host work.

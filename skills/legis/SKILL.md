@@ -13,4 +13,6 @@ Invoke `legis.compile` at commission admission, on a changed authorized populati
 4. On a return, reconcile the active ticket, current authority, program revision, attempt and observed recipient effect. Ada selects the continuation. A loop repeats only on a changed premise with a counterexample. A block preserves the caller.
 5. Return the compiled artifact, outstanding bindings and any scope exclusions to the requesting Horus instance. State separately whether Horus consumed the result. A successful compile can establish ordering only.
 
+Host work that a [script](scripts/README.md) already does is run from that script; write a new one only when none fits, then add it there.
+
 Use the component names in the register when reporting faults. Include the job, source occurrence, position, operator and recipient. Reserve “rail” for the compiled artifact.

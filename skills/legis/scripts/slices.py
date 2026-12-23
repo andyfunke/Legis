@@ -7,6 +7,7 @@ Epochs, Rules, Row) and from names that one piece uses and another defines.
 usage: slices.py admit SPEC.md STORE NAMESPACE   split, check and write STORE/index.json
        slices.py packet STORE EPOCH              print one worker's pieces
        slices.py changed OLD_STORE NEW_STORE     epochs whose pieces changed
+       slices.py manifest SPEC.md COMMISSION     print the run manifest from the epoch table
 Exit 1 when the check finds a gap; nothing should be dispatched then.
 """
 import json
@@ -259,6 +260,19 @@ def doctrine(procedure, patron, operator, directory, hashing=None):
     return refs, ''.join(chosen)
 
 
+def manifest(text, commission, authority='v1', execution='e1'):
+    """The run manifest from the epoch table: cards, and an edge per named prerequisite."""
+    pieces = split(text)
+    cards = epochs_of(pieces)
+    edges = []
+    for p in pieces:
+        if p['kind'] == 'row' and p['row'][0] in cards and p['columns'][0] == 'Epoch':
+            before = next(c for c in p['row'] if ' ~ ' in c).split(' ~ ')[0]
+            edges += [(name, p['row'][0]) for name in re.split(r'[,\s]+', before) if name in cards]
+    return dict(commission=commission, authority=authority, execution=execution, cards=cards,
+                crossings=[dict(id=f'{a}:{b}', **{'from': a, 'to': b}) for a, b in edges])
+
+
 def changed(old, new):
     a, b = load(old)['packets'], load(new)['packets']
     return sorted(name for name in set(a) | set(b) if a.get(name) != b.get(name))
@@ -276,6 +290,8 @@ if __name__ == '__main__':
         sys.exit(1 if index['gaps'] else 0)
     elif command == 'packet' and len(args) == 2:
         sys.stdout.write(packet(*args)[1])
+    elif command == 'manifest' and len(args) == 2:
+        print(json.dumps(manifest(Path(args[0]).read_text(encoding='utf-8'), args[1]), indent=1))
     elif command == 'changed' and len(args) == 2:
         print('\n'.join(changed(*args)))
     else:

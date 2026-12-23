@@ -4,7 +4,9 @@ Keys follow Supergit (supergit/scripts/supergit/hashing.py, loaded from the pinn
 reimplemented): a stable key names an item, the revision is the SHA-256 of its content, and a
 reference is key@revision. A reference whose content no longer matches is refused.
 
-usage: keys.py resolve STORE KEY@REVISION
+usage: keys.py resolve STORE KEY@REVISION    print one piece
+       keys.py run NAME [args ...]           run a listed script, refused if it changed
+       keys.py index                         rewrite index.json after editing a script
 """
 import importlib.util
 import json
@@ -60,7 +62,41 @@ class Store:
         return text
 
 
+SCRIPTS = Path(__file__).resolve().parent
+
+
+def script_index(hashing=None):
+    """name -> key@revision for every script, from the files as they are now."""
+    hashing = hashing or supergit()
+    return {p.name: hashing.mint('legis', 'script', slug(p.name))['key'] + '@'
+            + hashing.revision(dict(text=p.read_bytes().decode('utf-8')))
+            for p in sorted(SCRIPTS.iterdir()) if p.suffix in ('.py', '.mjs')}
+
+
+def script(name, scripts=None, hashing=None):
+    """(reference, path) of a script, refused unless it matches the recorded index."""
+    folder = Path(scripts or SCRIPTS)
+    recorded = json.loads((folder/'index.json').read_text())
+    if name not in recorded:
+        raise LookupError(f'unlisted script {name}')
+    hashing = hashing or supergit()
+    path = folder/name
+    revision = hashing.revision(dict(text=path.read_bytes().decode('utf-8')))
+    if recorded[name].split('@')[1] != revision:
+        raise LookupError(f'{name} changed without a new key')
+    return recorded[name], path
+
+
 if __name__ == '__main__':
-    if len(sys.argv) != 4 or sys.argv[1] != 'resolve':
+    command, args = (sys.argv[1:2] or [''])[0], sys.argv[2:]
+    if command == 'resolve' and len(args) == 2:
+        sys.stdout.write(Store(args[0]).get(args[1]))
+    elif command == 'index' and not args:
+        (SCRIPTS/'index.json').write_text(json.dumps(script_index(), indent=2) + '\n')
+    elif command == 'run' and args:
+        reference, path = script(args[0])
+        print(f'running {reference}', file=sys.stderr)
+        os.execvp('node' if path.suffix == '.mjs' else sys.executable,
+                  ['node' if path.suffix == '.mjs' else sys.executable, str(path), *args[1:]])
+    else:
         raise SystemExit(__doc__)
-    sys.stdout.write(Store(sys.argv[2]).get(sys.argv[3]))
