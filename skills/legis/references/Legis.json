@@ -210,6 +210,11 @@
         [
           "ROOT",
           "chiron.install horus.admit horus.port_contract horus.epochs"
+        ],
+        [
+          "CUT",
+          "horus.settle canary.settle reaper.inquire",
+          "ROOT"
         ]
       ]
     },
@@ -225,6 +230,12 @@
         [
           "EACH_CARD",
           "horus.swarm_dispatch @test horus.swarm_dispatch @plan @code horus.run_suite horus.epoch_join horus.epoch_qualify"
+        ],
+        [
+          "CUT",
+          "horus.settle canary.settle reaper.inquire",
+          "ROOT",
+          "EACH_CARD"
         ]
       ]
     },
@@ -246,6 +257,13 @@
           "GRAPH",
           "@wire",
           "EACH_EDGE"
+        ],
+        [
+          "CUT",
+          "horus.settle canary.settle reaper.inquire",
+          "ROOT",
+          "EACH_EDGE",
+          "GRAPH"
         ]
       ]
     },
@@ -257,6 +275,11 @@
         [
           "ROOT",
           "horus.run_suite examiner.independent @root horus.root_join"
+        ],
+        [
+          "CUT",
+          "horus.settle canary.settle reaper.inquire",
+          "ROOT"
         ]
       ]
     },
@@ -267,7 +290,17 @@
       "lanes": [
         [
           "ROOT",
-          "horus.reduce horus.deliver"
+          "horus.reduce"
+        ],
+        [
+          "CUT",
+          "horus.settle canary.settle reaper.inquire",
+          "ROOT"
+        ],
+        [
+          "DELIVER",
+          "horus.deliver",
+          "CUT"
         ]
       ]
     }

@@ -78,6 +78,21 @@ class TestLegis(unittest.TestCase):
         self.assertEqual(rail["after"]["Wiring"], [code["job"]])
         self.assertEqual(rail["after"][code["job"]], ["Admission"])
 
+    def test_every_job_ends_with_settle_and_delivery_follows_it(self):
+        rail = compile_rail(self.m)
+        nodes = rail["nodes"]
+        for job in rail["after"]:
+            cut = [n for n in nodes if n["job"] == job and n["scope"] == "CUT"]
+            self.assertEqual([n["operator"] for n in cut],
+                             ["horus.settle", "canary.settle", "reaper.inquire"], job)
+        delivery = [n for n in nodes if n["job"] == "Delivery"]
+        self.assertEqual([n["operator"] for n in delivery],
+                         ["horus.reduce", "horus.settle", "canary.settle", "reaper.inquire",
+                          "horus.deliver"])
+        for before, after in zip(delivery, delivery[1:]):
+            self.assertEqual(after["requires"], [before["address"]])
+        self.assertEqual(len(nodes), len({n["address"] for n in nodes}))
+
     def test_duplicate_card(self):
         self.m["cards"].append("reader")
         with self.assertRaises(ValueError):
