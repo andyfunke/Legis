@@ -29,7 +29,7 @@ class TestLegis(unittest.TestCase):
         self.m["healing"] = dict(run="repair-1", caller=caller, owner="producer",
                                  readers=["first", "second"], original_revision="v1")
         nodes = compile_rail(self.m)["nodes"]
-        self.assertEqual(len(nodes), 35)
+        self.assertEqual(len(nodes), 31)
         self.assertEqual(nodes[-1]["resume"]["address"], node["address"])
         self.assertEqual(nodes[-1]["resume"]["attempt"], 8)
         self.assertNotIn("ticket", nodes[-1]["resume"])
@@ -71,26 +71,38 @@ class TestLegis(unittest.TestCase):
             return found
         code = next(n for n in rail["nodes"] if n["scope"] == "card:reader"
                     and n["operator"] == "megistus.lower_code")
-        scopes = {index[a]["scope"] for a in ancestors(code["address"]) if index[a]["job"] == code["job"]}
+        scopes = {index[a]["scope"] for a in ancestors(code["address"])}
         self.assertEqual(scopes, {"card:reader"})
         self.assertIn("megistus.test_gate",
                       [index[a]["operator"] for a in ancestors(code["address"])])
         self.assertEqual(rail["after"]["Wiring"], [code["job"]])
-        self.assertEqual(rail["after"][code["job"]], ["Admission"])
+        self.assertEqual(rail["follows"], {code["job"]: "Testgen"})
 
-    def test_build_authors_tests_with_no_hecate_or_jacquard_position(self):
+    def test_hecate_enumerates_once_per_testgen_and_appears_nowhere_else(self):
         self.m["cards"] = ["producer", "reader", "third"]
         rail = compile_rail(self.m)
-        build = next(n for n in rail["nodes"] if n["operator"] == "megistus.code")["job"]
-        nodes = [n for n in rail["nodes"] if n["job"] == build]
-        for n in nodes:
-            self.assertNotIn(n["operator"].split(".")[0], ("hecate", "jacquard"), n["address"])
-            self.assertNotEqual(n.get("gate"), "hecate", n["address"])
+        hecate = [n for n in rail["nodes"] if n["operator"].startswith(("hecate", "jacquard"))]
+        self.assertEqual(sorted((n["job"], n["scope"], n["operator"]) for n in hecate),
+                         sorted(("Testgen", s, "hecate.enumerate")
+                                for s in ["ROOT", "card:producer", "card:reader", "card:third"]))
+        self.assertFalse([n for n in hecate if "gate" in n])
+        self.assertFalse([n for n in rail["nodes"] if n.get("restart") in
+                          {h["address"] for h in hecate}], "enumeration would be repeated")
         for card in self.m["cards"]:
-            lane = [n["operator"] for n in nodes if n["scope"] == "card:" + card]
-            self.assertEqual(lane[:2], ["horus.swarm_dispatch", "megistus.testgen"])
-            self.assertIn("megistus.test_gate", lane)
-            self.assertIn("horus.run_suite", lane)
+            testgen, build = ([n for n in rail["nodes"] if n["job"] == j and n["scope"] == "card:" + card]
+                              for j in ("Testgen", "Build"))
+            self.assertEqual([n["operator"] for n in testgen][:3],
+                             ["horus.swarm_dispatch", "hecate.enumerate", "megistus.testgen"])
+            self.assertEqual(testgen[-1]["operator"], "megistus.test_gate")
+            self.assertEqual(build[0]["requires"], [testgen[-1]["address"]])
+        node = next(n for n in rail["nodes"] if n["scope"] == "card:reader" and n.get("gate"))
+        caller = dict(identity=rail["identity"], operator=node["operator"],
+                      address=node["address"], ticket="t1", attempt=1)
+        self.m["healing"] = dict(run="repair-1", caller=caller, owner="producer",
+                                 readers=["reader"], original_revision="v1")
+        healing = [n["operator"] for n in compile_rail(self.m)["nodes"]]
+        self.assertFalse([o for o in healing if o.startswith(("hecate", "jacquard"))])
+        self.assertEqual(healing[healing.index("reaper.inquire") + 1], "megistus.repair_premise")
 
     def test_every_job_ends_with_settle_and_delivery_follows_it(self):
         rail = compile_rail(self.m)
