@@ -24,6 +24,9 @@ package; TypeScript work needs `TYPESCRIPT`, the installed `typescript` package.
 | `book.py` | Keyed book of operators, ports and edges; checks it; walks an output back to its pieces | `book.py build NODES STORE NS`, `mark STORE FILE`, `views BOOK VIEWS DIR`, `check-views BOOK VIEWS DIR`, `cut FILE KEY`, `check STORE`, `entry STORE NAME`, `parse STORE TEXT`, `walk STORE REF` | nodes | book, faults, gaps | when the book changes, and to trace a value |
 | `knot.py` | The Knot of a patch: a table of seams kept as revisions of one record; stop causes for ring and open seams | library: `open`, `extend`, `tie`, `tombstone`, `reopen`, `refute`, `close` | pin, seams | Knot revision | the patch runner |
 | `order.py` | Orders a patch's moves and groups them into stations by a static rule; checks the plan | library: `order_moves`, `stations`, `attach_tests`, `check` | moves, Knot | stations | the patch runner |
+| `isis_find.py` | Finds every place a patch touches by code: symbols, uses, imports, tests, docs, string and config hits | library: `index`, `expand`, `widen` | tree root, picked symbols | seams | the patch runner |
+| `tie.py` | Ties a station's seams by code: parse, readers of removed names, readers of added names, tests for made parts | library: `tie` | scratch tree, Knot | Knot, failed groups | the patch runner |
+| `tombtests.py` | Writes four tombstone tests per forbidden name | library: `write` | rubric | test files | the patch runner |
 | `legis.py` | Compile the instruction order | `legis.py MANIFEST` | manifest | positions | Horus |
 
 Kept in Horus because it is the dispatcher itself: `legis_host.py`. Kept in Chiron:

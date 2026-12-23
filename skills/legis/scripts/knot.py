@@ -128,6 +128,7 @@ def reopen(knot, seam_ids, reason, allow_tombstoned=False):
     for seam_id in seam_ids:
         seam = _seam(new, seam_id)
         if seam["status"] == OPEN:
+            seam["reason"] = reason or seam.get("reason")
             continue
         if seam["status"] == TOMBSTONED and not allow_tombstoned:
             raise ValueError(f"seam {seam_id} is TOMBSTONED; reopening needs allow_tombstoned")
