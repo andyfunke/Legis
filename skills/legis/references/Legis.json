@@ -329,7 +329,7 @@
   },
   "loops": {
     "hecate": "hecate.expand jacquard.bind hecate.reduce hecate.converge",
-    "test": "@hecate megistus.testgen megistus.up megistus.down megistus.test_gate",
+    "test": "megistus.testgen megistus.up megistus.down megistus.test_gate",
     "integration": "megistus.root_integration_testgen megistus.up megistus.down megistus.gates",
     "plan": "megistus.lower_plan megistus.up megistus.down megistus.plan",
     "code": "megistus.lower_code megistus.up megistus.down megistus.code",

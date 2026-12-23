@@ -78,6 +78,20 @@ class TestLegis(unittest.TestCase):
         self.assertEqual(rail["after"]["Wiring"], [code["job"]])
         self.assertEqual(rail["after"][code["job"]], ["Admission"])
 
+    def test_build_authors_tests_with_no_hecate_or_jacquard_position(self):
+        self.m["cards"] = ["producer", "reader", "third"]
+        rail = compile_rail(self.m)
+        build = next(n for n in rail["nodes"] if n["operator"] == "megistus.code")["job"]
+        nodes = [n for n in rail["nodes"] if n["job"] == build]
+        for n in nodes:
+            self.assertNotIn(n["operator"].split(".")[0], ("hecate", "jacquard"), n["address"])
+            self.assertNotEqual(n.get("gate"), "hecate", n["address"])
+        for card in self.m["cards"]:
+            lane = [n["operator"] for n in nodes if n["scope"] == "card:" + card]
+            self.assertEqual(lane[:2], ["horus.swarm_dispatch", "megistus.testgen"])
+            self.assertIn("megistus.test_gate", lane)
+            self.assertIn("horus.run_suite", lane)
+
     def test_every_job_ends_with_settle_and_delivery_follows_it(self):
         rail = compile_rail(self.m)
         nodes = rail["nodes"]
