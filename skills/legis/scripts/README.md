@@ -25,3 +25,5 @@ package; TypeScript work needs `TYPESCRIPT`, the installed `typescript` package.
 Kept in Horus because it is the dispatcher itself: `legis_host.py`. Kept in Chiron:
 `dispatch.py` (package check and line transport). Not generalized: a driver's task wording
 for each operator and its mechanical positions; those remain host work.
+
+`walk.py SESSION HASH` walks a run's recorded nodes (`SESSION/ast`) from an output hash back to the specification. It exits 1 and names the step when a node is missing or changed.

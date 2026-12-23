@@ -92,6 +92,15 @@ class Report(unittest.TestCase):
         self.assertEqual((found['model_calls'], self.calls()), (0, []))
         self.assertIn('green 3', (self.dir/'out/report.md').read_text())
 
+    def test_a_red_under_an_open_ruling_is_not_healed(self):
+        self.green_pair(add='a - b')
+        self.write(self.dir/'out/audits/001-a.json',
+                   json.dumps(dict(subject='Build/card:a', repair_allowed=False, open=['Class'],
+                              hold=dict(lifts='a newer ruling'))))
+        found = self.run_report()
+        self.assertEqual(self.calls(), [c for c in self.calls() if 'adds' not in str(c)])
+        self.assertIn('barred', [h['status'] for h in found['heals'] if h['feature'] == 'a'])
+
     def test_only_the_reds_are_sent_and_healed_and_a_wrong_test_is_corrected_by_another(self):
         self.green_pair(add='a - b', twice='a + 1')
         self.feature('c', 'third', 'triple', 'def triple(a):\n    return a * 3\n',

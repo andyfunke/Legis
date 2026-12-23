@@ -87,6 +87,20 @@ def declared(tests):
     return found
 
 
+def sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def product_files(plan):
+    """Every source and test file the report ran."""
+    found = set()
+    for feature in plan['features']:
+        for root in list(feature['source']) + [feature['tests']]:
+            found |= {str(p.resolve()) for p in Path(root).rglob('*')
+                      if p.is_file() and '__pycache__' not in p.parts and 'node_modules' not in p.parts}
+    return sorted(found)
+
+
 def key(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:16] if path else None
 
@@ -244,7 +258,11 @@ def heal_one(feature, rows, row, options):
             owner = next((s for s in reversed(feature['source'])
                           if (Path(s)/relative).is_file()), None)
             if owner:
-                (Path(owner)/relative).write_bytes((work/'src'/relative).read_bytes())
+                target = Path(owner)/relative
+                before = sha(target)
+                target.write_bytes((work/'src'/relative).read_bytes())
+                result['edit'] = dict(op='horus.flash', feature=feature['name'], by='spot heal',
+                                      file=str(target.resolve()), before=before, after=sha(target))
             else:
                 result.update(status='set_aside', why='the node is not in a source folder')
     return result
@@ -331,15 +349,37 @@ def correct(feature, row, options):
                   reason=reply.get('why'))
     if not why:
         change['before'] = method_source(path, row['test'])
+        was = sha(path)
         path.write_text(after, encoding='utf-8')
+        change['edit'] = dict(op='test.correction', feature=feature['name'], by=reply['author'],
+                              file=str(path.resolve()), before=was, after=sha(path))
         change['after'] = method_source(path, row['test'])
     return change
+
+
+def ruled(options):
+    """The latest of Ariadne's rulings per lane, from --rulings or the report's own folder."""
+    found, folder = {}, getattr(options, 'rulings', None)
+    for path in sorted(Path(folder).glob('*.json')) if folder else []:
+        r = json.loads(path.read_text())
+        for lane in [r.get('subject') or r.get('epoch') or ''] + (r.get('also') or []):
+            found[lane] = r
+    return found
 
 
 def mend(plan, rows, options, record):
     """Heal only the reds, then rerun what they touch."""
     features = {f['name']: f for f in plan['features']}
     reds = [r for r in rows if r['status'] == 'red' and r['feature'] in features]
+    rulings = ruled(options)
+    if rulings:                                          # an open ruling bars the repair
+        import audit
+        for row in list(reds):
+            why = audit.barred(rulings, row['feature'])
+            if why:
+                reds.remove(row)
+                record['heals'].append(dict(feature=row['feature'], test=row['test'],
+                                            status='barred', node=None, why=why, rounds=[]))
     touched = set()
     for row in reds:
         feature = features[row['feature']]
@@ -352,6 +392,8 @@ def mend(plan, rows, options, record):
             record['heals'].append(dict(feature=row['feature'], test=row['test'],
                                         status=found['status'], node=found.get('node'),
                                         why=found.get('why'), rounds=found.get('rounds', [])))
+            if found.get('edit'):
+                record['edits'].append(found['edit'])
             if found['status'] == 'healed':
                 touched.add(row['feature'])
                 break
@@ -361,6 +403,8 @@ def mend(plan, rows, options, record):
             record['model_calls'] += 1
             if change:
                 record['changes'].append(change)
+                if change.get('edit'):
+                    record['edits'].append(change.pop('edit'))
             if not change or not change['taken']:
                 break
             touched.add(row['feature'])
@@ -478,8 +522,15 @@ def page(report):
 
 
 def report(plan, out, options):
-    record = dict(model_calls=0, heals=[], changes=[])
+    record = dict(model_calls=0, heals=[], changes=[], edits=[])
     out = Path(out)
+    if not getattr(options, 'rulings', None) and (out/'audits').is_dir():
+        options.rulings = out/'audits'
+    if (out/'report.json').is_file():                    # an earlier pass stays on record
+        history = out/'history'
+        history.mkdir(exist_ok=True)
+        (history/f"report-{len(list(history.glob('*.json'))) + 1:03d}.json").write_bytes(
+            (out/'report.json').read_bytes())
     baseline = out/'frozen.json'
     taken_now = not baseline.is_file()
     frozen = freeze(plan, out) if taken_now else json.loads(baseline.read_text())
@@ -501,6 +552,7 @@ def report(plan, out, options):
     result['canary_registry'] = register(result['canaries'], out)
     result['frozen'] = 'taken by this run' if taken_now else 'frozen.json'
     result['audits'] = [json.loads(p.read_text()) for p in sorted((out/'audits').glob('*.json'))]
+    result['files'] = product_files(plan)
     (out/'report.json').write_text(json.dumps(result, indent=1, sort_keys=True))
     (out/'report.md').write_text(page(result))
     return result
@@ -511,7 +563,7 @@ def main(argv=None):
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('plan')
     parser.add_argument('--out', required=True)
-    for name in ('--propose', '--pick', '--correct'):
+    for name in ('--propose', '--pick', '--correct', '--rulings'):
         parser.add_argument(name)
     parser.add_argument('--author', default='code author')
     parser.add_argument('--jobs', type=int, default=4)
