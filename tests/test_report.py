@@ -17,7 +17,7 @@ PROPOSE = '''
 import json, sys
 p = json.load(sys.stdin)
 open(LOG, 'a').write(json.dumps(dict(kind='propose', packet=p)) + '\\n')
-fix = {'add': 'def add(a, b):\\n    return a + b', 'double': 'def double(a):\\n    return a * 2'}
+fix = {'sum': 'export function sum(a: number, b: number): number {\\n  return a + b;\\n}', 'add': 'def add(a, b):\\n    return a + b', 'double': 'def double(a):\\n    return a * 2'}
 name = p['node'].split('::')[1]
 print(json.dumps(dict(patches=[fix[name]] if name in fix else [p['source']])))
 '''
@@ -144,6 +144,25 @@ class Report(unittest.TestCase):
         self.assertEqual(rows['a', 'test_gone.G.test_gone'], 'not_run')
         self.assertEqual(rows['d', 'test_hollow.T.test_true'], 'hollow')
         self.assertEqual(rows['e', 'test_absent.T.test_g'], 'not_run')
+
+    @unittest.skipUnless(os.environ.get('TYPESCRIPT'), 'needs TYPESCRIPT')
+    def test_a_typescript_red_is_reported_with_its_error_and_healed(self):
+        self.write(self.dir/'t/src/sum.ts',
+                   'export function sum(a: number, b: number): number {\n  return a - b;\n}\n')
+        self.write(self.dir/'t/tests/sum.test.ts', """
+            import { test } from 'node:test';
+            import assert from 'node:assert/strict';
+            import { sum } from '../src/sum.ts';
+            test('adds two', () => { assert.equal(sum(2, 3), 5); });
+            """)
+        self.plan = dict(features=[dict(name='t', tests=str(self.dir/'t/tests'), after=[],
+                                        source=[str(self.dir/'t/src')], modules=['sum.ts'])])
+        [first] = self.run_report(propose=False)['rows']
+        self.assertEqual(first['status'], 'red')
+        self.assertTrue(first['error'])
+        found = self.run_report()
+        self.assertTrue(found['green'], found)
+        self.assertIn('a + b', (self.dir/'t/src/sum.ts').read_text())
 
 
 if __name__ == '__main__':

@@ -27,6 +27,7 @@ import ast
 import hashlib
 import json
 import re
+import shlex
 import shutil
 import sys
 import tempfile
@@ -85,7 +86,7 @@ def place(case, work, feature):
         if work in path.parents:
             return path.relative_to(work).as_posix(), line
     for name, line in reversed(case.get('frames') or []):
-        if Path(name).name.startswith('test'):
+        if Path(name).name.startswith('test') or '.test.' in name:
             return Path(name).name, line
     return None, None
 
@@ -155,10 +156,19 @@ def wiring(edge, features):
         missing = [m for m in modules if not (work/m).is_file()]
         if missing:
             return dict(row, status='not_run', error='no module written: ' + ', '.join(missing))
-        if modules:
-            code, out, err = spot_heal.command(
-                f'"{sys.executable}" -B -c "import ' + ', '.join(map(dotted, modules)) + '"',
-                work, timeout=TIMEOUT)
+        typed = [m for f in ends for m in f['modules'] if m.endswith(('.ts', '.tsx'))]
+        missing = [m for m in typed if not (work/m).is_file()]
+        if missing or not modules + typed:
+            why = 'no module written: ' + ', '.join(missing) if missing else 'no module named'
+            return dict(row, status='not_run', error=why)
+        commands = [f'"{sys.executable}" -B -c "import ' + ', '.join(map(dotted, modules)) + '"'] \
+            if modules else []
+        if typed:
+            (work/'package.json').write_text('{"type": "module"}')
+            commands.append('node --experimental-strip-types --no-warnings --input-type=module -e "'
+                            + ''.join(f"await import('./{m}');" for m in typed) + '"')
+        for command in commands:
+            code, out, err = spot_heal.command(command, work, timeout=TIMEOUT)
             if code:
                 return dict(row, status='red', error=(out + err).strip()[-600:])
     return row
@@ -191,15 +201,27 @@ def heal_one(feature, rows, row, options):
         work = Path(temp)/'work'
         overlay(feature['source'], work/'src')
         shutil.copytree(feature['tests'], work/'tests', ignore=SKIP)
-        python = f'PYTHONPATH="src:tests:$PYTHONPATH" "{sys.executable}" -B -m unittest '
         green = [r['test'] for r in rows
                  if r['feature'] == feature['name'] and r['status'] == 'green']
-        failing = python + row['test']
         found = declared(feature['tests']).get(row['test'])
-        result = spot_heal.heal(
-            work, failing, python + ' '.join(green + [row['test']]), ['tests'], options.propose,
-            pick=options.pick, cap=options.cap,
-            test=method_source(found, row['test']) if found else None)
+        if found and found.suffix == '.ts':
+            (work/'package.json').write_text('{"type": "module"}')
+            node = 'node --experimental-strip-types --no-warnings --test '
+            files = ' '.join(shlex.quote(p.relative_to(work).as_posix())
+                             for p in sorted((work/'tests').rglob('*.test.ts')))
+            only = lambda names: ' '.join(
+                shlex.quote('--test-name-pattern=^' + re.escape(n).replace('\\ ', ' ') + '$')
+                for n in names)
+            failing = f"{node}{only([row['test']])} {files}"
+            suite = f"{node}{only(green + [row['test']])} {files}"
+            source = found.read_text(encoding='utf-8')
+        else:
+            python = f'PYTHONPATH="src:tests:$PYTHONPATH" "{sys.executable}" -B -m unittest '
+            failing = python + row['test']
+            suite = python + ' '.join(green + [row['test']])
+            source = method_source(found, row['test']) if found else None
+        result = spot_heal.heal(work, failing, suite, ['tests'], options.propose,
+                                pick=options.pick, cap=options.cap, test=source)
         if result['status'] == 'healed':
             relative = result['node'].split('::')[0].removeprefix('src/')
             owner = next(s for s in reversed(feature['source'])

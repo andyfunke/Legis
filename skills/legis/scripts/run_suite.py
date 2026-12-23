@@ -98,16 +98,35 @@ def typescript_cases(suite_dir, source, timeout=None):
                               cwd=source.parent, timeout=timeout or 180)
     except subprocess.TimeoutExpired:
         return []
-    found = {}
+    found, detail, open_case = {}, {}, None
     for line in done.stdout.splitlines():
         match = re.match(r'\s*(ok|not ok) \d+ - (.*?)(?: # (SKIP|TODO).*)?$', line)
         if not match or match[2].endswith('.test.ts'):
+            if open_case is not None:
+                if line.strip() == '...':
+                    open_case = None
+                else:
+                    detail[open_case].append(line.strip())
             continue
         name = match[2].strip()
+        open_case = name if match[1] == 'not ok' else None
+        if open_case:
+            detail.setdefault(name, [])
         result = 'skipped' if match[3] else 'passed' if match[1] == 'ok' else 'failed'
         if found.get(name) != 'failed':
             found[name] = result
-    return [dict(id=k, result=v) for k, v in sorted(found.items())]
+    rows = []
+    for name, result in sorted(found.items()):
+        row = dict(id=name, result=result)
+        if result == 'failed':
+            text = '\n'.join(detail.get(name, []))
+            said = re.search(r"^error: (?:\|-\n)?(.*?)(?=^\w+: |\Z)", text, re.M | re.S)
+            row['error'] = ' '.join((said[1] if said else text).split())[:600].strip("'")
+            # Stack lines are innermost first; the report reads the last frame as innermost.
+            row['frames'] = [[m[1], int(m[2])] for m in re.finditer(
+                r'(?:file://)?(/[\w./-]+\.tsx?):(\d+)', text)][::-1]
+        rows.append(row)
+    return rows
 
 
 def run(suite_dir, source_dir, modules, blank=False, timeout=None):
