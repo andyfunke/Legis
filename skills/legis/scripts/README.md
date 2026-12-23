@@ -19,7 +19,7 @@ package; TypeScript work needs `TYPESCRIPT`, the installed `typescript` package.
 | `ts_nodes.mjs` | TypeScript parser half | used by the two above | `.ts` | outline, blank | |
 | `work_queue.py` | Queue between a run and its workers | `work_queue.py Q list`, `finish ID:TOKENS` | requests | replies | the host |
 | `export.py` | Ledger and Canary matrix | `export.py PACKAGE SESSION OUT` | session folder | JSON | after a run |
-| `book.py` | Keyed book of operators, ports and edges; checks it; walks an output back to its pieces | `book.py build NODES STORE NS`, `check STORE`, `entry STORE NAME`, `walk STORE REF` | nodes | book, faults, gaps | when the book changes, and to trace a value |
+| `book.py` | Keyed book of operators, ports and edges; checks it; walks an output back to its pieces | `book.py build NODES STORE NS`, `mark STORE FILE`, `cut FILE KEY`, `check STORE`, `entry STORE NAME`, `parse STORE TEXT`, `walk STORE REF` | nodes | book, faults, gaps | when the book changes, and to trace a value |
 | `legis.py` | Compile the instruction order | `legis.py MANIFEST` | manifest | positions | Horus |
 
 Kept in Horus because it is the dispatcher itself: `legis_host.py`. Kept in Chiron:

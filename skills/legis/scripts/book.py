@@ -10,6 +10,10 @@ usage: book.py build NODES.json STORE NAMESPACE   write STORE/book.txt, index.js
        book.py entry STORE NAME                   an operator or a rule with steps, with ports and edges
        book.py walk STORE KEY@REVISION            follow "transform" nodes back to "piece" nodes
 
+STORE may also be a marked FILE for check, entry and parse. There each entry is
+<!-- begin key@revision -->, the node's JSON, <!-- end key -->, and the file states its
+namespace once, so entries cut out and joined again in any order still check.
+
 Node kinds read here: op; in and out (with "op", and "outside" naming a party when the value
 comes from or goes to something that is not an operator); edge ("from", "to", "recipient",
 written as "@kind name" in NODES.json and replaced by that node's reference); transform ("in"
@@ -23,8 +27,10 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from keys import Store, slug
+from keys import Store, slug, supergit
 
+BLOCK = re.compile(r'^<!-- begin ([^\s@]+)@([0-9a-f]{64}) -->\n(.*)\n<!-- end \1 -->$', re.M)
+NAMESPACE = re.compile(r'^<!-- namespace (\S+) -->$', re.M)
 REF = re.compile(r'^[a-z][a-z0-9_-]*:[0-9a-f]{20}@[0-9a-f]{64}$')
 
 
@@ -53,8 +59,20 @@ def build(nodes, directory, namespace, hashing=None):
 
 
 def load(directory):
-    """(namespace, {reference: node}, {reference: stored text}) from book.txt."""
+    """(namespace, {reference: node}, {reference: stored text}) from a store or a marked file."""
     root = Path(directory)
+    if root.is_file():
+        marked = root.read_text(encoding='utf-8')
+        blocks = BLOCK.findall(marked)
+        if len(blocks) != len(re.findall(r'^<!-- (?:begin|end) ', marked, re.M)) / 2:
+            raise ValueError('a begin or end mark has no partner')
+        texts = {f'{key}@{revision}': text for key, revision, text in blocks}
+        if len(texts) != len(blocks):
+            raise ValueError('an entry is marked twice')
+        spaces = set(NAMESPACE.findall(marked))
+        if len(spaces) != 1:
+            raise ValueError('a marked file states one namespace')
+        return spaces.pop(), {r: json.loads(t) for r, t in texts.items()}, texts
     namespace = json.loads((root/'index.json').read_text())['namespace']
     nodes, texts = {}, {}
     for line in (root/'book.txt').read_text(encoding='utf-8').split('\n'):
@@ -64,19 +82,53 @@ def load(directory):
     return namespace, nodes, texts
 
 
+def mark(directory, target):
+    """Write the store's entries to one file, each between marks that carry its key."""
+    namespace, nodes, texts = load(directory)
+    group = dict(rule='Grammar', op='Operators', edge='Links', position='Positions')
+    sections = {title: [] for title in group.values()}
+    for reference, node in nodes.items():
+        owner = node['op'] if node['kind'] in ('in', 'out') else node['name']
+        key = reference.partition('@')[0]
+        sections[group.get(node['kind'], 'Operators')].append(
+            (owner if node['kind'] in ('op', 'in', 'out') else '', node['kind'] != 'op',
+             f'<!-- begin {reference} -->\n{texts[reference]}\n<!-- end {key} -->\n'))
+    out = [f'# Book of operators\n\n<!-- namespace {namespace} -->\n\n'
+           'Cut one entry with `book.py cut`, check them all with `book.py check`.\n']
+    for title, blocks in sections.items():
+        out.append(f'\n## {title}\n\n' + ''.join(block for *_, block in sorted(blocks, key=lambda b: b[:2])))
+    Path(target).write_text(''.join(out), encoding='utf-8', newline='')
+    return len(nodes)
+
+
+def cut(path, wanted, hashing=None):
+    """The one marked block for a key or key@revision, after recomputing both."""
+    hashing = hashing or supergit()
+    namespace, nodes, texts = load(path)
+    found = [r for r in texts if wanted in (r, r.partition('@')[0])]
+    if len(found) != 1:
+        raise LookupError('no single entry for ' + wanted)
+    reference, node = found[0], nodes[found[0]]
+    key = hashing.mint(namespace, node['kind'], slug(node['name']))['key']
+    if reference != f'{key}@{hashing.revision(dict(text=texts[reference]))}':
+        raise LookupError('the entry does not match its marks: ' + wanted)
+    return f'<!-- begin {reference} -->\n{texts[reference]}\n<!-- end {key} -->\n'
+
+
 def check(directory, hashing=None):
     """(faults, gaps). A fault is a hash or reference that does not hold; a gap is a port with
     nobody on the other end."""
-    store = Store(directory, hashing)
+    store = None if Path(directory).is_file() else Store(directory, hashing)
+    hashing = store.hashing if store else hashing or supergit()
     namespace, nodes, texts = load(directory)
     faults, gaps = [], []
     for reference, node in nodes.items():
-        key = store.hashing.mint(namespace, node['kind'], slug(node['name']))['key']
-        if reference != f'{key}@{store.revision(texts[reference])}':
+        key = hashing.mint(namespace, node['kind'], slug(node['name']))['key']
+        if reference != f'{key}@{hashing.revision(dict(text=texts[reference]))}':
             faults.append('hash mismatch: ' + reference)
             continue
         try:
-            if store.get(reference) != texts[reference]:
+            if store and store.get(reference) != texts[reference]:
                 faults.append('stored object differs: ' + reference)
         except LookupError as error:
             faults.append(str(error))
@@ -186,6 +238,10 @@ if __name__ == '__main__':
     if command == 'build' and len(args) == 3:
         refs = build(json.loads(Path(args[0]).read_text(encoding='utf-8')), args[1], args[2])
         print(f'{len(refs)} nodes')
+    elif command == 'mark' and len(args) == 2:
+        print(f'{mark(*args)} entries')
+    elif command == 'cut' and len(args) == 2:
+        sys.stdout.write(cut(*args))
     elif command == 'check' and len(args) == 1:
         faults, gaps = check(args[0])
         print(json.dumps(dict(nodes=len(load(args[0])[1]), faults=faults, gaps=gaps), indent=1))

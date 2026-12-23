@@ -65,6 +65,26 @@ class Book(unittest.TestCase):
         lines = book.entry(self.root/'steps', 'both').splitlines()
         self.assertEqual([json.loads(l.split('\t', 1)[1])['name'] for l in lines], ['both', 'a.up', 'a.down'])
 
+    def test_marked_entries_cut_out_and_join_again_with_the_same_hashes(self):
+        nodes = [dict(kind='op', name='a.up'), dict(kind='in', name='a.up.x', op='a.up', outside=['owner'])]
+        book.build(nodes, self.root/'m', 'demo')
+        marked = self.root/'book.md'
+        self.assertEqual(book.mark(self.root/'m', marked), 2)
+        refs = list(book.load(marked)[1])
+        blocks = [book.cut(marked, r.partition('@')[0]) for r in refs]
+        self.assertEqual(blocks, [book.cut(marked, r) for r in refs])
+        joined = self.root/'joined.md'
+        joined.write_text('<!-- namespace demo -->\n' + ''.join(reversed(blocks)), encoding='utf-8')
+        self.assertEqual(book.load(joined)[2], book.load(marked)[2])
+        self.assertEqual(book.check(joined), ([], []))
+        joined.write_text(joined.read_text().replace('"owner"', '"other"'), encoding='utf-8')
+        self.assertTrue(book.check(joined)[0])
+        with self.assertRaises(LookupError):
+            book.cut(joined, next(r for r in refs if book.load(marked)[1][r]['kind'] == 'in'))
+        joined.write_text(joined.read_text().replace('<!-- end ', '<!-- ended ', 1), encoding='utf-8')
+        with self.assertRaises(ValueError):
+            book.load(joined)
+
     def test_walk_reaches_the_piece_and_names_a_break(self):
         store = Store(self.root)
         piece = store.put('demo', 'piece', 'rule', 'the rule')
