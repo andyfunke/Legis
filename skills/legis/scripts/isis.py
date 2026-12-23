@@ -9,6 +9,7 @@ usage (library): ctx = isis.Ctx(repo, base, request, host, workers); isis.run(ct
 `workers` has one method per W-contract: pick, claim, rubric, cases, tests, plan, cut, reaper, judge,
 exam. A reply of the wrong shape raises Refused. `host` is Horus's Run (see isis_host.py in Horus).
 """
+import ast
 import copy
 import hashlib
 import json
@@ -535,7 +536,9 @@ def I6(ctx, pin, base, rubric, claims):
             screen = ctx.born or (lambda w, f, t: born_adapter(ctx, w, f, t, witness))
             for ident, verdict in screen(work, files, tomb).items():
                 if verdict not in ('BORN_RED', 'BORN_GREEN'):
-                    raise Refused(f'bad-test: {ident} is {verdict}: ' + getattr(ctx, 'born_why', {}).get(ident, '')[:400])
+                    hint = (' FIX: put "base_raises":"<ExceptionName>" next to "kind" in this test\'s witness entry (the name in the error above), '
+                        'or make the test assert so it fails by assertion.') if verdict == 'crash' else ''
+                    raise Refused(f'bad-test: {ident} is {verdict}: ' + getattr(ctx, 'born_why', {}).get(ident, '')[:400] + hint)
         ctx.frozen = {p: sha(t) for p, t in {**files, **tomb}.items()}
         ctx.tests = dict(files=files, tombstone=tomb, ids=sorted(new))
     finally:
@@ -658,7 +661,8 @@ def I8(ctx, scope, claims, only=None):
                 asked = valid(['parts'], retry(ctx, 'refused:I8', 'heal-exhausted', lambda: ctx.workers.cut(dict(
                     station=scope, zone_text={f"{m['id']}:{i}" if len(move_zones(m)) > 1 else m['id']:
                                               zone_text(ctx, z) for m in moves for i, z in enumerate(move_zones(m))},
-                    rubric_rows=ctx.rubric.get('change', []), claims=claims))), 'cut')
+                    rubric_rows=ctx.rubric.get('change', []), claims=claims,
+                    tie_failure=getattr(ctx, 'tie_failure', None)))), 'cut')
             parts = asked['parts'].get(key) or next(iter(asked['parts'].values()), [])
             options.append(((move, zone), parts[:ALTERNATIVES_PER_ZONE]))
     combos = [[]]
@@ -740,7 +744,15 @@ def tombstone_stub(ctx, knot, matrix, seam):
     names = [t.split('.')[-1] for t in move['targets']] + [(seam.get('symbol') or '').split('.')[-1]]
     row = next((r for r in ctx.rubric.get('forbid', []) if r['name'].split('.')[-1] in names), None)
     name = row['name'] if row else names[0]
-    if row is None or not matrix['clean']:
+    if not matrix['clean']:
+        raise Stop('open-seam', f'canary matrix not clean for {name}')
+    if row is None and seam['file'].startswith('tests/'):
+        # A removed test has no tombstone test (a test cannot check its own absence); the clean matrix says the
+        # definition is gone from its file, and the run lists every test id: the id must be missing from it.
+        old = ctx.host.put('tombstone', dict(file=seam['file'], span=seam['span'], before=seam.get('before')))
+        return K.tombstone(knot, seam['id'], seam.get('before') or sha(seam['file']), old['sha256'],
+                           f'test {name} removed', [], 'canary matrix clean', f'absent:{seam["file"]}::{name}')
+    if row is None:
         raise Stop('open-seam', f'no FORBID row for {name}')
     old = ctx.host.put('tombstone', dict(file=seam['file'], span=seam['span'], before=seam.get('before')))
     readers = [s['id'] for s in knot['seams'] if s.get('symbol') == seam.get('symbol') and s['id'] != seam['id']]
@@ -756,11 +768,33 @@ def I11(ctx, scope, cand, matrix, base, rubric):
     return report
 
 
+def tie_detail(ctx, failed):
+    """What a worker needs to see about a failed tie: the parse error message with the text around it."""
+    detail = []
+    for item in failed:
+        if item.startswith('parse:'):
+            _, file, line = item.split(':')
+            path = Path(ctx.scratch) / file
+            text = path.read_text()
+            try:
+                ast.parse(text)
+                message = 'parses now'
+            except SyntaxError as error:
+                message = f'{error.msg} (line {error.lineno})'
+            rows = text.splitlines()
+            at = int(line)
+            detail.append(dict(failed=item, error=message, lines={n: rows[n - 1] for n in range(max(1, at - 4), min(len(rows), at + 3) + 1)}))
+        else:
+            detail.append(dict(failed=item))
+    return detail
+
+
 def settle(ctx, scope, cand, queue, rubric, base, claims):
     while True:
         knot, failed = I9(ctx, scope, cand)
         hard = [f for f in failed if not f.startswith('parse:')] + [f for f in failed if f.startswith('parse:')]
         if failed:
+            ctx.tie_failure = tie_detail(ctx, failed)
             for g in failed:
                 tick(ctx, 'tie:' + g, 'tie-failed')
             if scope is None:
