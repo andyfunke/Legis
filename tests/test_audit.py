@@ -368,7 +368,7 @@ class CentralReport(unittest.TestCase):
         state = session(active=True)
         state['jobs'] = dict(Build=dict(decision='accept'))
         state['ledger'] = [dict(ticket='t1', operator='megistus.code', phase='execute')]
-        state['active']['t1']['beat'] = 999.0
+        state['active']['t1']['heard'] = 999.0
         state['children'] = dict(c=dict(owner='a', original_revision='v1', returned='e'))
         record = run(state=state, asked='status')
         self.assertEqual(field(record, 'State'), 'Running')
