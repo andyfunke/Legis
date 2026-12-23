@@ -34,7 +34,8 @@ import atexit, json, os, sys, threading
 root, out, seen = os.environ['SPOT_ROOT'], os.environ['SPOT_TOUCHED'], set()
 def call(frame, event, arg):
     code = frame.f_code
-    if event == 'call' and code.co_filename.startswith(root):
+    # Functions only: a module or class body also "runs", and starts on someone else's line.
+    if event == 'call' and code.co_flags & 1 and code.co_filename.startswith(root):
         seen.add((os.path.relpath(code.co_filename, root), code.co_firstlineno))
 sys.settrace(call); threading.settrace(call)
 atexit.register(lambda: open(out, 'w').write(json.dumps(sorted(seen))))

@@ -145,6 +145,13 @@ class Python(Planted, unittest.TestCase):
         record = self.heal(['right'], pick=False)
         self.assertEqual((record['status'], record['located_by']), ('healed', 'trace'), record)
 
+    def test_importing_a_module_does_not_count_as_running_its_first_function(self):
+        path = self.root/'app/money.py'
+        path.write_text(path.read_text().replace('helper(item)\n', 'item\n'))
+        record = self.heal(['right'], pick=False)
+        self.assertEqual((record['status'], record['located_by']),
+                         ('healed', 'only node touched'), record)
+
     def test_a_parse_error_still_lands_on_its_function(self):
         path = self.root/'app/money.py'
         path.write_text(path.read_text().replace('helper(item)\n', 'helper(item\n'))
