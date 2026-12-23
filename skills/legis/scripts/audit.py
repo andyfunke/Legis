@@ -6,7 +6,8 @@ file. A green, finished run and a live one need no record and no worker.
 usage: audit.py --out DIR [--session DIR] [--report report.json] [--previous report.json]
                 [--manifest manifest.json] [--subject EPOCH] [--heartbeat beats.json] [--now S]
                 [--budget S] [--replies DIR --consumed DIR] [--env BEFORE AFTER]
-                [--doctrine SKILL.md] [--spec SLICE ...] [--gate-notes notes.json] [--canaries records.json] [--asked TEXT] [--ask CMD | --reply FILE]
+                [--doctrine SKILL.md] [--slices STORE] [--spec SLICE ...]
+                [--asked-before] [--gate-notes notes.json] [--canaries records.json] [--asked TEXT] [--ask CMD | --reply FILE]
                 [--packet FILE]
 
 --ask reads the packet on stdin and prints the reply JSON: one call, to a worker that may read
@@ -14,8 +15,12 @@ and nothing else. --gate-notes is {gate address: the judge's stored reply notes}
 that did not keep them. A host that runs workers its own way writes the packet with --packet and
 passes the answer back with --reply. --heartbeat is {ticket: last progress, epoch seconds}.
 
-Exit 0: nothing to audit, or the next action is named. Exit 4: a decisive field is Open, so no
-repair may be authorized.
+The worker gets the keyed specification slice of the stopped epoch (--slices, the store
+slices.py admit wrote; a Horus session names its own) and the contracts generated from it. With
+no slice it is not offered Spec Hole. Every ruling names a next action and who receives it.
+
+Exit 0: nothing to audit, or a ruling that waits or allows a repair. Exit 4: a decisive field
+is Open, so no repair may be authorized.
 """
 import argparse
 import hashlib
@@ -38,7 +43,11 @@ ACTIONS = {'Spec Hole': 'revise spec', 'Regression': 'reopen and repair',
            'Evidence Defect': 'fix test'}
 JUDGMENTS = ('necessity', 'sufficiency', 'discrimination', 'composition', 'reconstruction',
              'closure')
+RECIPIENTS = {'Spec Hole': 'owner', 'Evidence Defect': 'test author, not the code author',
+              'Never-Built': 'build owner', 'Regression': 'build owner',
+              'Substrate Drift': 'host operator'}
 EXCERPT = 1600
+GATES_SHOWN = 8
 OPEN = 'Open'
 
 
@@ -155,6 +164,13 @@ def canary_status(event, report, canaries):
 
 # Collecting ----------------------------------------------------------------------------------
 
+def gate_bytes(state, address):
+    """True or False when the judged files were hashed around this gate, else None."""
+    seen = (state.get('gate_hashes') or {}).get(address)
+    return any(h['before'] != h['after'] for h in seen) if seen else None
+
+
+
 def events(state, report, gate_notes):
     """Departures from the contract, in causal order, each from the recipient's side."""
     found = []
@@ -167,14 +183,28 @@ def events(state, report, gate_notes):
         kept = state.get('gate_repairs', {})
         note = next((r['open']['notes'] for k, r in kept.items()
                      if k.endswith('/' + address) and r.get('open')), gate_notes.get(address))
+        hashed = gate_bytes(state, address)
+        edited = bool(failure.get('edited')) if hashed is None else hashed
+        verdict = 'not PASS: ' + ', '.join(failure.get('gates') or [])
         found.append(dict(
             order=i, lane=lane_of(address), address=address, obligation='gate verdict',
-            kind='gate edited' if failure.get('edited') else 'gate failed',
+            kind='gate edited' if edited else 'gate failed',
             intended='all six judgments PASS and the judged files unchanged',
-            actual=('the judge edited what it judged' if failure.get('edited') else
-                    'not PASS: ' + ', '.join(failure.get('gates') or [])),
+            actual=('the judged files changed during the gate (hashes differ)' if hashed else
+                    'the judge was flagged as editing (reported, not verified)' if edited else
+                    verdict),
             notes=note, control=control,
             revision=state.get('current', {}).get(epoch_of(lane_of(address)), 'v1')))
+    for address in state.get('gate_hashes') or {}:        # a pass whose files changed
+        if gate_bytes(state, address) and not any(e['address'] == address for e in found):
+            found.append(dict(
+                order=len(found), lane=lane_of(address), address=address,
+                obligation='gate verdict', kind='gate edited',
+                intended='the judged files unchanged by the gate',
+                actual='the judged files changed during the gate (hashes differ)',
+                notes=None, revision=state.get('current', {}).get(epoch_of(lane_of(address)), 'v1'),
+                control=next((a for a in accepted if a != address
+                              and not gate_bytes(state, a)), None)))
     rows = (report or {}).get('rows', [])
     control = next((r['feature'] + '/' + r['test'] for r in rows
                     if r['status'] == 'green' and r['test'] != 'wiring'), None)
@@ -227,6 +257,47 @@ def prior_pass(event, previous):
         if r['status'] == 'green' and (r['feature'], r['test']) == (row['feature'], row['test']):
             return r
     return None
+
+
+def contracts(text):
+    """Python contracts generated from the typed tables of a slice, and from nothing else."""
+    import contracts_gen
+    try:
+        types, ports = contracts_gen.parse(text)
+        return contracts_gen.gen(types, ports)[0] if types or ports else None
+    except Exception:                                      # a table it cannot read
+        return None
+
+
+def keyed_slice(o, state, epoch):
+    """(text, problem): the keyed pieces this epoch reaches, the same the run was handed."""
+    store = o.get('slices') or state.get('slice_store')
+    if not store:
+        return None, 'no slice store was given'
+    try:
+        import slices
+        refs, text = slices.packet(store, epoch or 'ROOT')
+    except (LookupError, OSError, ValueError) as error:
+        return None, f'the slice did not resolve: {error}'
+    used = (state.get('slices') or {}).get(epoch or 'ROOT')
+    if used and set(used) != set(refs):
+        return None, 'the store holds another revision of the slice than the run used'
+    return text, None
+
+
+def gate_accounts(state, lane, gate_notes):
+    """(shown, left out): every gate's own account, passed or failed, this lane's first."""
+    rows = [dict(address=a, verdict='PASS', actor=r.get('actor'), notes=r['notes'])
+            for a, r in admitted_gates(state)]
+    kept = state.get('gate_repairs', {})
+    for failure in state.get('gate_failures', []):
+        address = failure['address']
+        note = next((r['open']['notes'] for k, r in kept.items()
+                     if k.endswith('/' + address) and r.get('open')), gate_notes.get(address))
+        if note:
+            rows.append(dict(address=address, verdict='not PASS', actor=None, notes=note))
+    rows.sort(key=lambda r: lane_of(r['address']) != lane)
+    return rows[:GATES_SHOWN], len(rows[GATES_SHOWN:])
 
 
 def spec_quote(quote, texts):
@@ -320,16 +391,30 @@ def audit(o, ask=None, hashing=None):
         explicit_canaries=canaries, report_canaries=(report or {}).get('canaries', [])[:20],
         looked_for=chosen and chosen['obligation'])))
 
-    # Admitted gates of the whole run: the judge's account of what it did
-    for address, result in list(admitted_gates(state))[:8]:
-        w.add('reported', 'admitting gate ' + address, dict(
-            gate=address, actor=result.get('actor'), verdict='PASS',
-            judge_says=str(result.get('notes'))[:EXCERPT]))
+    # What each gate said it did. An account is a report, not a fact.
+    shown, left = gate_accounts(state, lane, o.get('gate_notes') or {})
+    for row_ in shown:
+        passed = row_['verdict'] == 'PASS'
+        w.add('reported', ('admitting gate ' if passed else 'failed gate ') + row_['address'], dict(
+            gate=row_['address'], actor=row_['actor'], verdict=row_['verdict'],
+            judge_says=str(row_['notes'])[:EXCERPT]))
+    if left:
+        record['gate_accounts_not_examined'] = left
+    hashed = [dict(gate=a_, status='verified by hash')
+              for a_ in state.get('gate_hashes') or {} if gate_bytes(state, a_)]
     gaps = state.get('spec_gaps', [])
     if gaps:
         w.add('spec', 'recorded specification gaps', gaps[:10])
     specs = [Path(p).read_text(encoding='utf-8') for p in o.get('spec') or []]
-    spec_ids = [w.add('spec', f'slice {i}', t[:3000]) for i, t in enumerate(specs)]
+    sliced, slice_problem = keyed_slice(o, state, epoch)
+    if sliced:
+        specs.append(sliced)
+        slice_problem = None
+    for i, text in enumerate(specs):
+        w.add('spec', f'slice {i}', text)
+        made = contracts(text)
+        if made:
+            w.add('contracts', f'generated from slice {i}', made)
 
     # Class
     before = prior_pass(chosen, o.get('previous')) if chosen else None
@@ -339,7 +424,8 @@ def audit(o, ask=None, hashing=None):
         cite['Class'].append(w.add('environment', 'diff', dict(before=env[0], after=env[1])))
     allowed = [c for c in CLASSES
                if (before or not c.startswith('Regression'))
-               and (drifted or c != 'Substrate Drift')]
+               and (drifted or c != 'Substrate Drift')
+               and (specs or not c.startswith('Spec Hole'))]
     value = why = rival = None
     kind = chosen['kind'] if chosen else ''
     row = (chosen or {}).get('row')
@@ -375,7 +461,7 @@ def audit(o, ask=None, hashing=None):
     need = []
     if chosen and not value:
         need.append('class')
-    if any(True for _ in admitted_gates(state)):
+    if shown:
         need.append('admitted_defects')
     reply = {}
     if need:
@@ -383,14 +469,17 @@ def audit(o, ask=None, hashing=None):
             subject=dict(run=record['run_id'], epoch=epoch, revision=record['revision']),
             settled={k: record.get(k, {}).get('value') for k in FIELDS if k in record},
             witnesses=w.rows,
+            spec_slice='given in the witnesses' if specs else
+            (slice_problem or 'none') + '; Spec Hole is not offered',
             prior_verified_pass=bool(before),
             questions=dict(
                 **({'class': dict(one_of=allowed + [OPEN], reply_fields=[
                     'value', 'why', 'rival', 'witnesses', 'spec_quote (Spec Hole only)',
                     'would_settle (when Open)'])} if 'class' in need else {}),
-                **({'admitted_defects': 'For each admitting gate whose own account shows it did '
-                    'something a gate must not do, or passed with a duty unmet: [{witness, quote, '
-                    'defect}], quote copied exactly from that witness. Else [].'}
+                **({'admitted_defects': 'For each gate account, passed or failed, that shows the '
+                    'gate changed a file it judged, and for each admitting gate that passed with a '
+                    'duty unmet: [{witness, quote, defect, edited}], quote copied exactly from that '
+                    'witness, edited true or false. Else [].'}
                    if 'admitted_defects' in need else {})),
             answer='Reply one JSON object with the keys named in questions. No other text.')
         if o.get('doctrine'):
@@ -418,9 +507,7 @@ def audit(o, ask=None, hashing=None):
             problem = f'{label!r} is not an allowed class here'
         elif not cited:
             problem = 'no witness cited'
-        elif label.startswith('Spec Hole') and not spec_quote(
-                answer.get('spec_quote'), specs + [str(r['fact']) for r in w.rows
-                                                   if r['kind'] == 'spec']):
+        elif label.startswith('Spec Hole') and not spec_quote(answer.get('spec_quote'), specs):
             problem = 'Spec Hole needs words quoted from the specification, and none matched'
         if problem:
             record['Class'] = dict(value=OPEN, why=problem, by='worker',
@@ -430,23 +517,38 @@ def audit(o, ask=None, hashing=None):
         else:
             record['Class'] = dict(value=label, why=answer.get('why'), rival=answer.get('rival'),
                                    by='worker')
+            if label.startswith('Spec Hole'):
+                record['quoted'] = ' '.join(str(answer['spec_quote']).split())
             cite['Class'] += cited
     record.setdefault('Class', dict(value=OPEN, why='no diverging event to classify'))
 
     # Approval point
-    flagged = []
+    flagged, reported = [], []
     for item in reply.get('admitted_defects') or []:
         row_ = next((r for r in w.rows if r['id'] == item.get('witness')
-                     and r['name'].startswith('admitting gate ')), None)
+                     and r['name'].startswith(('admitting gate ', 'failed gate '))), None)
         said = ' '.join(str(row_['fact']['judge_says']).split()) if row_ else ''
         quote = ' '.join(str(item.get('quote', '')).split())
-        if row_ and len(quote) >= 12 and quote in said:
+        sound = row_ and len(quote) >= 12 and quote in said
+        if sound and item.get('edited') and gate_bytes(state, row_['fact']['gate']) is None:
+            reported.append(dict(gate=row_['fact']['gate'], status='reported, not verified',
+                                 quote=quote, witness=row_['id']))
+        if sound and row_['fact']['verdict'] != 'PASS':
+            continue                                       # it admitted nothing
+        if sound:
             flagged.append(dict(revision=record['revision'] or 'v1', gate=row_['fact']['gate'],
                                 actor=row_['fact']['actor'], defect=item.get('defect'),
                                 quote=quote, witness=row_['id']))
         else:
             record['refused'].append(dict(field='Approval Point', claimed=item,
                                           why='the quote is not in that gate record'))
+    for failure in state.get('gate_failures', []):         # an older run's flag, no hashes
+        a_ = failure['address']
+        if failure.get('edited') and gate_bytes(state, a_) is None \
+                and not any(r['gate'] == a_ for r in reported):
+            reported.append(dict(gate=a_, status='reported, not verified'))
+    if hashed or reported:
+        record['gate_edits'] = hashed + reported
     merged = {}
     for f in flagged:                                      # one entry per gate
         if f['gate'] in merged:
@@ -467,7 +569,7 @@ def audit(o, ask=None, hashing=None):
             value=first['gate'] if control else OPEN, control=control,
             intended='a gate changes no file it judges and passes no unmet duty',
             actual=str(first['defect'])[:300],
-            why="from the judge's own account; the bytes were never compared")
+            why="reported, not verified: from the judge's own account")
         cite['First Divergence'] += [first['witness']]
         status, why = canary_status(dict(obligation='gate verdict'), report, canaries)
         record['Canary Status'] = dict(value=status, why=why)
@@ -508,11 +610,30 @@ def audit(o, ask=None, hashing=None):
         if record[f]['value'] != OPEN and not record[f]['witnesses']:
             record[f] = dict(value=OPEN, why='no witness', witnesses=[])
     record['witnesses'] = w.rows
-    return close(record)
+    record['spec_slice'] = 'given' if specs else slice_problem or 'none'
+    return close(record, o.get('asked_before'))
 
 
-def close(record):
-    """The six judgments, both directions, and the next action."""
+def missing(record, field):
+    """(the witness that would close this field, who fetches it)."""
+    if field == 'State':
+        return 'a progress mark for the open ticket', 'host operator'
+    if field == 'First Divergence':
+        return 'an intact passing control and the receiving side\'s record', 'horus'
+    if field == 'Approval Point':
+        return 'the gate or grant record that admitted the change', 'horus'
+    c = record['Class']
+    if c.get('why') == 'no worker answered':
+        return 'a read-only worker answer to the packet', 'host operator'
+    if c.get('would_settle'):
+        return str(c['would_settle']), 'horus'
+    if record.get('spec_slice') != 'given':
+        return 'the keyed specification slice (' + str(record.get('spec_slice')) + ')', 'horus'
+    return 'an observation that separates the two closest classes', 'horus'
+
+
+def close(record, asked_before=False):
+    """The six judgments, both directions, the next action and who receives it."""
     opened = [f for f in FIELDS if record[f]['value'] == OPEN]
     decisive = [f for f in DECISIVE if f in opened]
     label = record['Class']['value']
@@ -524,6 +645,8 @@ def close(record):
         action = ACTIONS[label.split(' (')[0]]
         if label.startswith('Regression') and 'Approval Point' in opened:
             action, decisive = None, ['Approval Point']
+    needed = [dict(field=f, witness=w_, fetched_by=who)
+              for f in decisive for w_, who in [missing(record, f)]] if not action else []
     ids = {r['id'] for r in record['witnesses']}
     passed = dict(
         necessity=all(f in record for f in FIELDS) and 'dependent_claims_to_reopen' in record,
@@ -539,6 +662,15 @@ def close(record):
                   judgments={k: 'PASS' if passed[k] else 'FAIL' for k in JUDGMENTS})
     if not (passed['composition'] and passed['reconstruction']):
         record.update(next_action=None, repair_allowed=False)
+    if record['next_action'] == 'wait':
+        to = 'horus'
+    elif record['next_action']:
+        to = RECIPIENTS[label.split(' (')[0]]
+    elif needed and not asked_before:                      # fetch it, then ask once more
+        record['next_action'], to = 'fetch witness', needed[0]['fetched_by']
+    else:
+        record['next_action'], to = 'owner decides', 'owner'
+    record.update(recipient=to, missing=needed)
     return record
 
 
@@ -559,7 +691,13 @@ def block(rulings):
         for d in r.get('admitted_defects_elsewhere', []):
             lines.append(f"\nAlso admitted with a defect: {d['gate']} by {d['actor']} "
                          f"({d['witness']}): {str(d['defect'])[:200]}")
-        lines += ['', f"Next action: {r['next_action'] or 'none, decisive fields are Open'}. "
+        for e in r.get('gate_edits', []):
+            lines.append(f"\nGate edit, {e['status']}: {e['gate']}")
+        for m in r.get('missing', []):
+            lines.append(f"\nMissing for {m['field']}: {m['witness']} (fetched by {m['fetched_by']})")
+        if r.get('quoted'):
+            lines.append(f"\nQuoted from the specification: {r['quoted']}")
+        lines += ['', f"Next action: {r['next_action']}, for {r['recipient']}. "
                   f"Claims to reopen: {len(r['dependent_claims_to_reopen'])}. "
                   f"Model calls: {r['model_calls']}."]
     return '\n'.join(lines) + '\n'
@@ -617,7 +755,8 @@ def options(args):
                 beats=load(args.heartbeat) or {}, now=args.now or time.time(), budget=args.budget,
                 returned=returned, unconsumed=unconsumed,
                 env=[load(p) for p in args.env] if args.env else None,
-                doctrine=args.doctrine, spec=args.spec, asked=args.asked,
+                doctrine=args.doctrine, spec=args.spec, slices=args.slices, asked=args.asked,
+                asked_before=args.asked_before,
                 reply=load(args.reply), canaries=load(args.canaries) if args.canaries else None,
                 changed=args.changed, modules=args.modules)
 
@@ -628,8 +767,9 @@ def main(argv=None):
     p.add_argument('--out', required=True)
     for name in ('--session', '--report', '--previous', '--manifest', '--subject', '--heartbeat',
                  '--replies', '--consumed', '--doctrine', '--asked', '--ask', '--reply',
-                 '--packet', '--canaries', '--gate-notes'):
+                 '--packet', '--canaries', '--gate-notes', '--slices'):
         p.add_argument(name)
+    p.add_argument('--asked-before', action='store_true')
     p.add_argument('--now', type=float)
     p.add_argument('--budget', type=float, default=30)
     p.add_argument('--env', nargs=2)
@@ -665,9 +805,10 @@ def main(argv=None):
     path = publish(record, args.out)
     print(json.dumps(dict(record=str(path), **{f: record[f]['value'] for f in FIELDS
                                                if f != 'Approval Point'},
-                          next_action=record['next_action'], open=record['open'],
+                          next_action=record['next_action'], recipient=record['recipient'],
+                          open=record['open'],
                           model_calls=record['model_calls'])))
-    return 0 if record['next_action'] else 4
+    return 0 if record['next_action'] == 'wait' or record['repair_allowed'] else 4
 
 
 if __name__ == '__main__':

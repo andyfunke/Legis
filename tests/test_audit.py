@@ -184,7 +184,7 @@ class Classes(unittest.TestCase):
         self.assertEqual(field(record, 'Class'), 'Open')
         self.assertIn('no prior verified pass', record['refused'][0]['why'])
         self.assertNotIn('Regression (Direct)', calls.packets[0]['questions']['class']['one_of'])
-        self.assertIsNone(record['next_action'])
+        self.assertEqual(record['next_action'], 'fetch witness')
         self.assertEqual(record['model_calls'], 1)
 
     def test_a_claim_with_no_real_witness_stays_open(self):
@@ -214,6 +214,47 @@ class Admissions(unittest.TestCase):
 
 
 class CentralReport(unittest.TestCase):
+    def test_without_a_slice_spec_hole_is_not_offered(self):
+        calls = Calls()
+        record = run(calls, state=session(held=dict(reason='x')))
+        self.assertFalse([c for c in calls.packets[0]['questions']['class']['one_of']
+                          if c.startswith('Spec Hole')])
+        self.assertIn('not offered', calls.packets[0]['spec_slice'])
+        self.assertEqual(record['spec_slice'], 'no slice store was given')
+
+    def test_a_failed_gate_that_edited_is_flagged_by_code_from_hashes(self):
+        state = session(held=dict(reason='x'), accepted={'Build/card:b/06': {}},
+                        failures=[dict(address=LANE + '/06', gates=['G2'], edited=False)])
+        state['gate_hashes'] = {LANE + '/06': [dict(before='1', after='2')]}
+        record = run(state=state)
+        self.assertEqual(record['gate_edits'],
+                         [dict(gate=LANE + '/06', status='verified by hash')])
+        self.assertEqual(field(record, 'Class'), 'Evidence Defect')
+        self.assertEqual(record['model_calls'], 0)
+        self.assertEqual(record['recipient'], 'test author, not the code author')
+
+    def test_an_edit_claim_without_hashes_is_reported_not_verified(self):
+        state = session(held=dict(reason='x'), accepted={'Build/card:b/06': {}},
+                        failures=[dict(address=LANE + '/06', gates=['G2'], edited=False)])
+        calls = Calls(admitted_defects=[dict(witness='W6', quote='changed the test file',
+                                             defect='edit', edited=True)])
+        record = run(calls, state=state,
+                     gate_notes={LANE + '/06': 'I changed the test file.'})
+        named = {w['id']: w['name'] for w in record['witnesses']}
+        self.assertEqual(named['W6'], 'failed gate ' + LANE + '/06', named)
+        self.assertEqual(record['gate_edits'][0]['status'], 'reported, not verified')
+
+    def test_open_names_the_missing_witness_then_goes_to_the_owner(self):
+        state = session(held=dict(reason='x'), accepted={'Build/card:b/06': {}},
+                        failures=[dict(address=LANE + '/06', gates=['G2'], edited=False)])
+        first = run(state=state)
+        self.assertEqual((first['next_action'], first['recipient']),
+                         ('fetch witness', 'host operator'))
+        self.assertEqual(first['missing'][0]['field'], 'Class')
+        second = run(state=state, asked_before=True)
+        self.assertEqual((second['next_action'], second['recipient']), ('owner decides', 'owner'))
+        self.assertFalse(second['repair_allowed'])
+
     def test_the_record_goes_into_the_central_report_and_stays(self):
         import report as central
         with tempfile.TemporaryDirectory() as temp:
