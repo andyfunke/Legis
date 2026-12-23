@@ -778,6 +778,14 @@ def audit(o, ask=None, hashing=None):
             and (not chosen or chosen['kind'] == 'held'):
         record['Class'] = dict(value=OPEN, why='no artifact departed')
 
+    # A worker's or report's "never built" opens a repair only where code can see the same.
+    if record['Class']['value'] == 'Never-Built' and not (
+            record.get('walk', {}).get('complete')
+            and unbuilt(o.get('nodes') or {}, epoch, sliced)):
+        record['Class']['advisory'] = True
+        lines = [x for x in (sliced or '').splitlines() if epoch and epoch.lower() in x.lower()]
+        record['quoted'] = ' '.join(' '.join(lines).split())[:600] or None
+
     # Approval point
     flagged, reported = [], []
     for item in reply.get('admitted_defects') or []:
@@ -917,6 +925,17 @@ def unrun_check(claim, rows, address):
     return None
 
 
+def unbuilt(nodes, card, sliced):
+    """Whether code can see that a duty keyed to this card was never built: the card has a
+    keyed specification slice and recorded steps, and none of them outside test design carries
+    a file that test design did not."""
+    mine = [n for n in nodes.values() if str(n.get('scope', '')).partition(':')[2] == card]
+    tests = {p for n in mine if '/Testgen/' in n['step'] for p in (n.get('paths') or {}).values()}
+    return bool(sliced and mine) and not any(
+        p not in tests for n in mine if '/Testgen/' not in n['step']
+        for p in (n.get('paths') or {}).values())
+
+
 def missing(record, field):
     """(the witness that would close this field, who fetches it)."""
     if field == 'State':
@@ -980,7 +999,7 @@ def close(record, asked_before=False):
         record['next_action'], to = 'owner decides', 'owner'
     record['recipient'] = to
     record['judgments'] = judge(record)
-    if 'FAIL' in record['judgments'].values():
+    if 'FAIL' in record['judgments'].values() or record['Class'].get('advisory'):
         record.update(repair_allowed=False, recipient='owner', next_action='owner decides')
     record['hold'] = dict(
         lifts='the step returns' if record['next_action'] == 'wait' else

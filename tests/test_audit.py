@@ -232,6 +232,23 @@ class CentralReport(unittest.TestCase):
                          state=session(held=dict(reason='x', reconcile=False)), **red_after_heal())
         self.assertEqual(field(record, 'Class'), 'Spec Hole (Undisclosed)')
 
+    def test_never_built_needs_code_to_see_that_nothing_was_written(self):
+        design = dict(step='e1/Testgen/card:a/03#1', scope='card:a', paths={'k': 'test.py'})
+        planned = dict(step='e1/Build/card:a/05#1', scope='card:a', paths={'k': 'test.py'})
+        written = dict(step='e1/Build/card:a/06#1', scope='card:a', paths={'m': 'a.py'})
+        self.assertTrue(audit.unbuilt({1: design, 2: planned}, 'a', 'R1 a'))
+        self.assertFalse(audit.unbuilt({1: design, 2: planned, 3: written}, 'a', 'R1 a'))
+        self.assertFalse(audit.unbuilt({1: design}, 'a', None))        # no key for the duty
+        self.assertFalse(audit.unbuilt({}, 'a', 'R1 a'))               # nothing recorded
+
+    def test_a_never_built_that_code_cannot_see_stays_locked(self):
+        answer = dict(value='Never-Built', rival='Regression', witnesses=['W1'])
+        record = run(Calls(**{'class': answer}),
+                     state=session(held=dict(reason='x', reconcile=False)), **red_after_heal())
+        self.assertEqual((field(record, 'Class'), record['repair_allowed'], record['recipient'],
+                          record['next_action']),
+                         ('Never-Built', False, 'owner', 'owner decides'))
+
     def test_without_a_slice_spec_hole_is_not_offered(self):
         calls = Calls()
         record = run(calls, state=session(held=dict(reason='x')))
