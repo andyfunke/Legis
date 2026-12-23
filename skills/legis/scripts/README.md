@@ -37,3 +37,8 @@ Kept in Horus because it is the dispatcher itself: `legis_host.py`. Kept in Chir
 for each operator and its mechanical positions; those remain host work.
 
 `walk.py SESSION HASH` walks a run's recorded nodes (`SESSION/ast`) from an output hash back to the specification. It exits 1 and names the step when a node is missing or changed.
+
+## Why `isis.py` writes its own removal records and does not call `tombstone.py`
+
+`tombstone.py` keeps a book of defects that were fixed: it asks across runs whether a fixed defect has come back. The patch rail has a different job. When it removes a name, it needs one record per removed seam that says the old line is gone and which frozen test proves the name is absent. That record is made from the Canary matrix and the FORBID row's tests in `isis.py` (`tombstone_stub`), and `tombtests.py` writes the four tests. The two do not share state, so neither one can hide the other.
+
