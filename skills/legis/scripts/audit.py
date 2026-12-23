@@ -37,6 +37,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import backup                                                         # noqa: E402
 import keys                                                           # noqa: E402
 
 FIELDS = ('State', 'First Divergence', 'Canary Status', 'Class', 'Approval Point')
@@ -763,6 +764,8 @@ def audit(o, ask=None, hashing=None):
                                    + unrun['quote'], would_settle=unrun['run_needed'])
             cite['Class'] += [unrun['witness']]
         elif problem:
+            if label != OPEN:
+                record['unusable'] = problem          # not an answer: a fresh worker may be asked
             record['Class'] = dict(value=OPEN, why=problem, by='worker',
                                    would_settle=answer.get('would_settle'))
             if label not in (None, OPEN):
@@ -781,7 +784,7 @@ def audit(o, ask=None, hashing=None):
     # A worker's or report's "never built" opens a repair only where code can see the same.
     if record['Class']['value'] == 'Never-Built' and not (
             record.get('walk', {}).get('complete')
-            and unbuilt(o.get('nodes') or {}, epoch, sliced)):
+            and backup.never_built(o.get('nodes') or {}, epoch, sliced)):
         record['Class']['advisory'] = True
         lines = [x for x in (sliced or '').splitlines() if epoch and epoch.lower() in x.lower()]
         record['quoted'] = ' '.join(' '.join(lines).split())[:600] or None
@@ -923,18 +926,6 @@ def unrun_check(claim, rows, address):
             run_needed = claim.get('run_needed') or 'the failed check, run where it can run'
             return dict(witness=row['id'], quote=quote, run_needed=str(run_needed))
     return None
-
-
-def unbuilt(nodes, card, sliced):
-    """Whether code can see that a duty keyed to this card was never built: the card has a
-    keyed specification slice, its code was judged, and no step outside test design carries
-    a file that test design did not."""
-    mine = [n for n in nodes.values() if str(n.get('scope', '')).partition(':')[2] == card]
-    design = [n for n in mine if '/Testgen/' in n['step']]
-    build = [n for n in mine if '/Testgen/' not in n['step']]
-    tests = {p for n in design for p in (n.get('paths') or {}).values()}
-    return bool(sliced) and any(n.get('op') == 'megistus.code' for n in build) \
-        and not any(p not in tests for n in build for p in (n.get('paths') or {}).values())
 
 
 def missing(record, field):
