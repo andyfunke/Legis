@@ -22,6 +22,11 @@
       "recipient": "trismegistus",
       "output": "test_candidate"
     },
+    "horus.born": {
+      "recipient": "bound runner",
+      "output": "born_marks",
+      "script": "born.py"
+    },
     "megistus.test_gate": {
       "recipient": "trismegistus",
       "output": "frozen_tests"
@@ -336,8 +341,8 @@
     ]
   },
   "loops": {
-    "test": "megistus.testgen megistus.up megistus.down megistus.test_gate",
-    "integration": "megistus.root_integration_testgen megistus.up megistus.down megistus.gates",
+    "test": "megistus.testgen horus.born megistus.up megistus.down megistus.test_gate",
+    "integration": "megistus.root_integration_testgen horus.born megistus.up megistus.down megistus.gates",
     "plan": "megistus.lower_plan megistus.up megistus.down megistus.plan",
     "code": "megistus.lower_code megistus.up megistus.down megistus.code",
     "wire": "megistus.trace_wire megistus.up megistus.down megistus.wire_gate",
@@ -355,6 +360,7 @@
     "descendants_required": "horus.reproduce"
   },
   "directions": {
+    "megistus.testgen": "Write the tests, and with every test hand over a right answer and a wrong answer. Write a witness file beside each test file (test_x.py gets test_x.witness.json): for each test its kind (new, change, keep or support), the smallest right answer that passes it, and at least one believable wrong answer that it must catch, as definitions to lay over the module. A test that passes with nothing built, that skips, or that passes a wrong answer is sent back to you with the reason. Never write a test that always passes. Write no code.",
     "hecate.enumerate": "Enumerate the cases this entry's tests must cover, from its specification slice only. No reduction, convergence, judgment or repeat. Write one bounded case list to a file and return its reference.",
     "megistus.up": "Trace actual consumption upward and challenge parent sufficiency",
     "megistus.down": "Return the smallest bounded correction downward and revisit changed dependencies"
