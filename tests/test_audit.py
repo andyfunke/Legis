@@ -11,6 +11,18 @@ sys.path.insert(0, str(SCRIPTS))
 import audit
 
 LANE = 'Build/card:a'
+SLICE = '''### Shared types
+
+| Type | Definition |
+|---|---|
+| Note | `{text: string}` |
+
+### Typed ports
+
+| Port | Producer | Consumer | Operations |
+|---|---|---|---|
+| AP | a | b | `ping(): int; send(note: Note): void` |
+'''
 
 
 def session(active=False, held=None, complete=False, failures=(), accepted=None, gaps=None):
@@ -233,28 +245,24 @@ class CentralReport(unittest.TestCase):
                          state=session(held=dict(reason='x', reconcile=False)), **red_after_heal())
         self.assertEqual(field(record, 'Class'), 'Spec Hole (Undisclosed)')
 
-    def test_never_built_needs_code_to_see_that_nothing_was_written(self):
-        def node(job, at, op, **paths):
-            return dict(step=f'e1/{job}/card:a/{at}#1', scope='card:a', op=op, paths=paths)
-        design = node('Testgen', '03', 'megistus.plan', k='test.py')
-        judged = node('Build', '09', 'megistus.code', k='test.py')
-        written = node('Build', '06', 'megistus.lower_code', m='a.py')
-        self.assertTrue(audit.unbuilt({1: design, 2: judged}, 'a', 'R1 a'))
-        self.assertFalse(audit.unbuilt({1: design, 2: judged, 3: written}, 'a', 'R1 a'))
-        self.assertFalse(audit.unbuilt({1: design, 2: judged}, 'a', None))   # no keyed duty
-        self.assertFalse(audit.unbuilt({1: design}, 'a', 'R1 a'))            # never reached code
-
     def test_a_never_built_that_code_confirms_opens_the_repair(self):
-        nodes = dict(s=dict(step='e1/Spec#0', op='spec'),
-                     n={'step': f'e1/{LANE}/09#1', 'scope': 'card:a', 'op': 'megistus.code',
-                        'from': [dict(node='s')]})
-        state = session(held=dict(reason='x', reconcile=False),
-                        accepted={'Build/card:b/09': {}},             # the clean control
-                        failures=[dict(address=LANE + '/09', gates=['G1'], edited=False)])
-        state['deferred'][LANE]['address'] = LANE + '/09'
-        answer = dict(value='Never-Built', rival='Regression', witnesses=['W1'])
-        with mock.patch.object(audit, 'keyed_slice', return_value=('R1 a does x.', None)):
-            record = run(Calls(**{'class': answer}), state=state, nodes=nodes)
+        with tempfile.TemporaryDirectory() as temp:
+            test, product = Path(temp)/'test_a.py', Path(temp)/'a.py'
+            test.write_text('import a\nassert a.ping() == 1\n')
+            product.write_text('X = 1\n')
+            nodes = dict(
+                s=dict(step='e1/Spec#0', op='spec'),
+                d={'step': 'e1/Testgen/card:a/03#1', 'scope': 'card:a', 'op': 'megistus.plan',
+                   'paths': dict(k=str(test))},
+                n={'step': f'e1/{LANE}/09#1', 'scope': 'card:a', 'op': 'megistus.code',
+                   'paths': dict(m=str(product)), 'from': [dict(node='s')]})
+            state = session(held=dict(reason='x', reconcile=False),
+                            accepted={'Build/card:b/09': {}},             # the clean control
+                            failures=[dict(address=LANE + '/09', gates=['G1'], edited=False)])
+            state['deferred'][LANE]['address'] = LANE + '/09'
+            answer = dict(value='Never-Built', rival='Regression', witnesses=['W1'])
+            with mock.patch.object(audit, 'keyed_slice', return_value=(SLICE, None)):
+                record = run(Calls(**{'class': answer}), state=state, nodes=nodes)
         self.assertEqual((record['Class'].get('advisory'), record['repair_allowed']), (None, True))
 
     def test_a_never_built_that_code_cannot_see_stays_locked(self):
