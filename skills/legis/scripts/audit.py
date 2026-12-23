@@ -6,7 +6,7 @@ file. A green, finished run and a live one need no record and no worker.
 usage: audit.py --out DIR [--session DIR] [--report report.json] [--previous report.json]
                 [--manifest manifest.json] [--subject EPOCH] [--heartbeat beats.json] [--now S]
                 [--budget S] [--replies DIR --consumed DIR] [--env BEFORE AFTER]
-                [--doctrine SKILL.md] [--slices STORE] [--spec SLICE ...]
+                [--all] [--doctrine SKILL.md] [--slices STORE] [--spec SLICE ...]
                 [--asked-before] [--gate-notes notes.json] [--canaries records.json] [--asked TEXT] [--ask CMD | --reply FILE]
                 [--packet FILE]
 
@@ -19,8 +19,13 @@ The worker gets the keyed specification slice of the stopped epoch (--slices, th
 slices.py admit wrote; a Horus session names its own) and the contracts generated from it. With
 no slice it is not offered Spec Hole. Every ruling names a next action and who receives it.
 
-Exit 0: nothing to audit, or a ruling that waits or allows a repair. Exit 4: a decisive field
-is Open, so no repair may be authorized.
+Her case is walked by hash from the stopped step back to the specification, over the AST nodes
+the run wrote (the session's "ast" index, resolved in SESSION/ast). A missing node is named as a gap and never filled from
+anybody's account. --all rules once on each distinct stall and accounts for every stopped step.
+
+Only Regression and Never-Built allow a code repair; barred() is what every repair path asks.
+
+Exit 0: nothing to audit, or no decisive field Open. Exit 4: a decisive field is Open.
 """
 import argparse
 import hashlib
@@ -111,13 +116,14 @@ def lane_state(lane, state, o):
                 seen.append('unknown')
             else:
                 seen.append('live' if o['now'] - beat <= o['budget'] else 'silent')
-        if 'live' in seen:
-            return 'Running', 'progress inside the budget', tickets
+        if 'silent' in seen:                 # each worker is judged: a live one hides nobody
+            dead = [t for t, v in zip(tickets, seen) if v == 'silent']
+            return 'Dropped', ('open past the budget with no progress: ' + ', '.join(dead)), tickets
         if 'unknown' in seen:
             return OPEN, ('a ticket is open and nothing shows progress or death; silence does '
                           'not show a live worker'), tickets
-        if 'silent' in seen:
-            return 'Dropped', 'the ticket is open and its progress mark is past the budget', tickets
+        if 'live' in seen:
+            return 'Running', 'progress inside the budget', tickets
         return 'Silent-Complete', 'the reply exists and was never consumed', tickets
     if held:
         if held.get('reconcile'):
@@ -126,6 +132,107 @@ def lane_state(lane, state, o):
     if state.get('complete'):
         return 'Silent-Complete', 'the session is complete and no return was recorded', tickets
     return 'Deadlocked', 'unfinished, not held and not ticketed', tickets
+
+
+# Repair --------------------------------------------------------------------------------------
+
+def barred(rulings, card, revision=None):
+    """Why this card's code may not be repaired under the rulings {lane: record}, or None.
+    Every repair path asks. A ruling on the whole run or on a crossing covers each card in it."""
+    for lane, r in rulings.items():
+        name = lane.partition('/')[2] if '/' in lane else lane
+        kind, _, rest = name.partition(':')
+        cards = rest.split(':') if kind == 'edge' else [rest or kind]
+        if name not in ('', 'ROOT') and card not in cards:
+            continue
+        if r.get('repair_allowed') is not True:
+            return 'Ariadne left this open, no repair: ' + ', '.join(
+                r.get('open') or ['the next action is not a code repair'])
+        if revision and r.get('current') and r['current'] != revision:
+            return 'Ariadne ruled on another revision, no repair until she rules on this one'
+    return None
+
+
+def stalls(state, operators=None):
+    """{cause: [lanes]} for every stopped step. Lanes held at the same operator for the same
+    kind of reason are one cause. A gate flagged as edited is one too, held or not."""
+    operators, found = operators or {}, {}
+    held = dict(state.get('deferred', {}))
+    for lane, h in sorted(held.items()):
+        cause = (lane.partition('/')[0], operators.get(h.get('address'), ''),
+                 str(h.get('reason')).partition(':')[0])
+        found.setdefault(' | '.join(cause), []).append(lane)
+    for f in state.get('gate_failures', []):
+        lane = lane_of(f['address'])
+        if f.get('edited') and lane not in held and lane not in found.get('edited gate', []):
+            found.setdefault('edited gate', []).append(lane)
+    return found
+
+
+# The walk ------------------------------------------------------------------------------------
+
+def address_of(step):
+    """'<run>/<address>#<attempt>' -> address."""
+    return str(step).partition('#')[0].partition('/')[2]
+
+
+def read_nodes(session, state):
+    """{ref: node} for the AST a run wrote: state["ast"] names them, SESSION/ast holds them.
+    One that does not resolve is left out, so the walk reports it as a gap."""
+    found = {}
+    refs = (state or {}).get('ast') or {}
+    if not session or not refs:
+        return found
+    store = keys.Store(Path(session)/'ast')
+    for ref in refs.values():
+        try:
+            found[ref] = json.loads(store.get(ref))
+        except Exception:
+            continue
+    return found
+
+
+def gate_marks(nodes, gates):
+    """{gate address: [before and after]} for gates that have a node: the revisions it read
+    against the revisions it wrote, key by key."""
+    marks = {}
+    for node in nodes.values():
+        address = address_of(node.get('step'))
+        if address not in gates:
+            continue
+        before = dict(k.split('@', 1) for k in node.get('in', []) if '@' in k)
+        after = dict(k.split('@', 1) for k in node.get('out', []) if '@' in k)
+        same = {k: v for k, v in before.items() if k in after}
+        marks.setdefault(address, []).append(
+            dict(before=same, after={k: after[k] for k in same}))
+    return marks
+
+
+def walk(nodes, address):
+    """Back from a step along from[].node to the specification. (path, gaps), causes first."""
+    start = [(ref, n) for ref, n in nodes.items() if address_of(n.get('step')) == address]
+    if not start:
+        return [], [f'no node for step {address}']
+    path, gaps, seen, rooted = [], [], set(), False
+
+    def visit(ref, node):
+        nonlocal rooted
+        if ref in seen:
+            return
+        seen.add(ref)
+        rooted = rooted or node.get('op') == 'spec'
+        for parent in node.get('from', []):
+            if parent.get('node') in nodes:
+                visit(parent['node'], nodes[parent['node']])
+            else:
+                gaps.append(f"no node for {parent.get('step')}, read by {node.get('step')}")
+        path.append(dict(node, ref=ref))
+
+    for ref, node in start:
+        visit(ref, node)
+    if not rooted:
+        gaps.append('the walk never reaches a specification node')
+    return path, sorted(set(gaps))
 
 
 # Canary --------------------------------------------------------------------------------------
@@ -176,10 +283,12 @@ def events(state, report, gate_notes):
     found = []
     accepted = state.get('accepted', {})
     held = state.get('deferred', {})
+    dirty = {f['address'] for f in state.get('gate_failures', [])} \
+        | {a for a in state.get('gate_hashes') or {} if gate_bytes(state, a)}
     for i, failure in enumerate(state.get('gate_failures', [])):
         address = failure['address']
         control = next((a for a in accepted if a.rsplit('/', 1)[1] == address.rsplit('/', 1)[1]
-                        and lane_of(a) != lane_of(address)), None)
+                        and lane_of(a) != lane_of(address) and a not in dirty), None)
         kept = state.get('gate_repairs', {})
         note = next((r['open']['notes'] for k, r in kept.items()
                      if k.endswith('/' + address) and r.get('open')), gate_notes.get(address))
@@ -209,7 +318,7 @@ def events(state, report, gate_notes):
     control = next((r['feature'] + '/' + r['test'] for r in rows
                     if r['status'] == 'green' and r['test'] != 'wiring'), None)
     for c in (report or {}).get('canaries', []):
-        if c['kind'] == 'changed' and not c.get('cleared'):
+        if c['kind'] == 'changed' and not c.get('cleared') and c.get('step') != 'report correction':
             found.append(dict(order=len(found), lane='Build/card:' + c['feature'],
                               address=c['test'], obligation='frozen test unchanged',
                               kind='test edited', intended='frozen bytes ' + str(c.get('was')),
@@ -297,7 +406,10 @@ def gate_accounts(state, lane, gate_notes):
         if note:
             rows.append(dict(address=address, verdict='not PASS', actor=None, notes=note))
     rows.sort(key=lambda r: lane_of(r['address']) != lane)
-    return rows[:GATES_SHOWN], len(rows[GATES_SHOWN:])
+    own = sum(lane_of(r['address']) == lane for r in rows)
+    shown = max(own, GATES_SHOWN)
+    return [dict(r, limit=None if lane_of(r['address']) == lane else EXCERPT)
+            for r in rows[:shown]], len(rows[shown:])
 
 
 def spec_quote(quote, texts):
@@ -308,6 +420,11 @@ def spec_quote(quote, texts):
 def audit(o, ask=None, hashing=None):
     """One record, or None when there is nothing to audit."""
     state, report = o.get('state') or {}, o.get('report')
+    nodes = o.get('nodes') or {}
+    gates = {f['address'] for f in state.get('gate_failures', [])} \
+        | {a for a, _ in admitted_gates(state)}
+    if nodes:
+        state = dict(state, gate_hashes=gate_marks(nodes, gates))
     w = Witnesses(hashing)
     found = events(state, report, o.get('gate_notes') or {})
     active, held = state.get('active', {}), state.get('deferred', {})
@@ -317,7 +434,9 @@ def audit(o, ask=None, hashing=None):
     exhausted = [e for e in found if e.get('row') and (e['row']['feature'], e['row']['test']) in stuck]
     live = [t for t in active if t in o['beats'] and o['now'] - o['beats'][t] <= o['budget']]
     reasons = []
-    if held or (active and not live):
+    silent = [t for t in active if t in o['beats'] and t not in live]
+    idle = state.get('started') and not state.get('complete') and not active and not held
+    if held or idle or silent or (active and not live):
         reasons.append('stall')
     if exhausted:
         reasons.append('red left after spot heal')
@@ -335,7 +454,9 @@ def audit(o, ask=None, hashing=None):
             (l for l in [r.get('lane') for r in active.values()]
              if subject in (l, epoch_of(l))), subject)
     else:
-        chosen = (exhausted or found or [None])[0]
+        order = {h[1]: i for i, h in enumerate(state.get('history') or []) if len(h) > 1}
+        chosen = min(found, default=None,                  # what came first, not what is loudest
+                     key=lambda e: (order.get(e['address'], len(order)), e['order']))
         lane = chosen['lane'] if chosen else next(
             (r.get('lane') for r in active.values()), None)
     epoch = epoch_of(lane) if lane else None
@@ -343,7 +464,10 @@ def audit(o, ask=None, hashing=None):
 
     record = dict(schema='ariadne-ruling/v1', run_id=identity.get('execution'),
                   revision=(chosen or {}).get('revision'), epoch=epoch, subject=lane,
-                  called_because=reasons, model_calls=0, refused=[])
+                  called_because=reasons, model_calls=0, refused=[],
+                  also=list(o.get('also') or []))
+    record['stopped'] = [dict(lane=l, address=h.get('address'), reason=h.get('reason'))
+                         for l, h in sorted(held.items())]
     cite = {f: [] for f in FIELDS}
 
     # State
@@ -356,7 +480,11 @@ def audit(o, ask=None, hashing=None):
                           for t, r in tickets.items()},
             progress={t: o['beats'].get(t) for t in tickets}, now=o['now'],
             budget_seconds=o['budget'], returned=sorted(set(tickets) & set(o['returned'])),
-            held=held.get(lane) and {k: held[lane].get(k) for k in ('address', 'reason', 'reconcile')},
+            held=held.get(lane) and {k: held[lane].get(k)
+                                     for k in ('address', 'reason', 'reconcile', 'ticket', 'active')},
+            gate_record={k: v for k, v in state.get('gate_repairs', {}).items()
+                         if lane and ('/' + lane + '/') in ('/' + k)},
+            gate_edit_check=state.get('gate_edit_check'),
             session_complete=state.get('complete'))))
     else:
         value, why = OPEN, 'no session state was given'
@@ -382,6 +510,27 @@ def audit(o, ask=None, hashing=None):
     else:
         record['First Divergence'] = dict(value=OPEN, why='no recorded departure for ' + str(lane))
 
+    # The walk. With nodes, a gap means an earlier divergence cannot be ruled out.
+    path, gaps_ = walk(nodes, chosen['address']) \
+        if nodes and chosen else ([], ['this run recorded no AST node'])
+    record['walk'] = dict(complete=not gaps_, gaps=gaps_[:20],
+                          path=[n.get('step') for n in path])
+    for n in path:
+        cite['First Divergence'].append(w.add('node', str(n.get('step')), dict(
+            op=n.get('op'), ref=n.get('ref'), read=n.get('in'), wrote=n.get('out'))))
+    if nodes and gaps_:
+        record['First Divergence'] = dict(value=OPEN, why='walk incomplete: ' + gaps_[0])
+    elif nodes and chosen:
+        broken = {e['address'] for e in found}
+        first = next((address_of(n['step']) for n in path
+                      if address_of(n['step']) in broken), None)
+        if first and first != chosen['address']:           # an earlier node broke its contract
+            chosen = next(e for e in found if e['address'] == first)
+            record['First Divergence'].update(value=first, intended=chosen['intended'],
+                                              actual=chosen['actual'])
+    elif chosen:
+        record['First Divergence'].update(basis='reported', why='walk incomplete: ' + gaps_[0])
+
     # Canary
     canaries = list(o.get('canaries') or [])
     status, why = canary_status(chosen, report, canaries)
@@ -397,7 +546,7 @@ def audit(o, ask=None, hashing=None):
         passed = row_['verdict'] == 'PASS'
         w.add('reported', ('admitting gate ' if passed else 'failed gate ') + row_['address'], dict(
             gate=row_['address'], actor=row_['actor'], verdict=row_['verdict'],
-            judge_says=str(row_['notes'])[:EXCERPT]))
+            judge_says=str(row_['notes'])[:row_['limit']]))
     if left:
         record['gate_accounts_not_examined'] = left
     hashed = [dict(gate=a_, status='verified by hash')
@@ -556,6 +705,17 @@ def audit(o, ask=None, hashing=None):
         else:
             merged[f['gate']] = f
     flagged = list(merged.values())
+    bad_gates = {f['gate'] for f in flagged} | {r['gate'] for r in reported}
+    if record['First Divergence'].get('control') in bad_gates:
+        clean = next((a for a in state.get('accepted', {}) if a not in bad_gates
+                      and a.rsplit('/', 1)[1] == record['First Divergence']['control'].rsplit('/', 1)[1]
+                      and lane_of(a) != lane), None)
+        record['refused'].append(dict(field='First Divergence',
+                                      claimed=record['First Divergence']['control'],
+                                      why='the control is itself ruled defective'))
+        record['First Divergence']['control'] = clean
+        if not clean:
+            record['First Divergence'].update(value=OPEN, why='no control that is itself clean')
     here = [f for f in flagged if epoch_of(lane_of(f['gate'])) == epoch]
     elsewhere = [f for f in flagged if f not in here]
     if elsewhere:
@@ -647,21 +807,9 @@ def close(record, asked_before=False):
             action, decisive = None, ['Approval Point']
     needed = [dict(field=f, witness=w_, fetched_by=who)
               for f in decisive for w_, who in [missing(record, f)]] if not action else []
-    ids = {r['id'] for r in record['witnesses']}
-    passed = dict(
-        necessity=all(f in record for f in FIELDS) and 'dependent_claims_to_reopen' in record,
-        sufficiency=action is not None,
-        discrimination=label == OPEN or bool(record['Class'].get('rival')),
-        composition=not (label.startswith('Regression') and not any(
-            r['kind'] == 'prior' for r in record['witnesses'])),
-        reconstruction=all(record[f]['value'] == OPEN or record[f]['witnesses']
-                           and set(record[f]['witnesses']) <= ids for f in FIELDS),
-        closure=all(record[f].get('why') for f in opened))
-    record.update(open=opened, next_action=action,
-                  repair_allowed=action in ('reopen and repair', 'fix test', 'revise spec'),
-                  judgments={k: 'PASS' if passed[k] else 'FAIL' for k in JUDGMENTS})
-    if not (passed['composition'] and passed['reconstruction']):
-        record.update(next_action=None, repair_allowed=False)
+    record.update(open=opened, next_action=action, missing=needed)
+    record['repair_allowed'] = action == 'reopen and repair' \
+        and label.startswith(('Regression', 'Never-Built'))
     if record['next_action'] == 'wait':
         to = 'horus'
     elif record['next_action']:
@@ -670,8 +818,32 @@ def close(record, asked_before=False):
         record['next_action'], to = 'fetch witness', needed[0]['fetched_by']
     else:
         record['next_action'], to = 'owner decides', 'owner'
-    record.update(recipient=to, missing=needed)
+    record['recipient'] = to
+    record['judgments'] = judge(record)
+    if 'FAIL' in record['judgments'].values():
+        record.update(repair_allowed=False, recipient='owner', next_action='owner decides')
     return record
+
+
+def judge(record):
+    """Each judgment is a question this record can fail."""
+    rows = {r['id']: r['kind'] for r in record['witnesses']}
+    label, rival = record['Class']['value'], record['Class'].get('rival')
+    fd = record['First Divergence']
+    held = [f for f in FIELDS if record[f]['value'] != OPEN]
+    passed = dict(
+        necessity=all(set(record[f]['witnesses']) <= set(rows) and record[f]['witnesses']
+                      for f in held),
+        sufficiency=bool(record['next_action'] and record['recipient']),
+        discrimination=label == OPEN or bool(rival) and rival != label,
+        composition=not (label.startswith('Regression') and 'prior' not in rows.values())
+        and not (record['State']['value'] == 'Running' and record['repair_allowed']),
+        reconstruction=fd['value'] == OPEN or bool(fd.get('control'))
+        and fd.get('control') != fd['value'],
+        closure=all(f in {m['field'] for m in record['missing']} for f in record['open']
+                    if f in DECISIVE and record['next_action'] != 'wait')
+        and not (record['repair_allowed'] and set(record['open']) & set(DECISIVE)))
+    return {k: 'PASS' if passed[k] else 'FAIL' for k in JUDGMENTS}
 
 
 def block(rulings):
@@ -743,14 +915,18 @@ def options(args):
     returned, unconsumed = [], []
     if args.replies:
         done = {p.name for p in Path(args.consumed).glob('*.json')}
-        last = max((int(n.split('.')[0]) for n in done if n[0].isdigit()), default=0)
         for path in sorted(Path(args.replies).glob('*.json')):
-            if path.name not in done and path.stem.isdigit() and int(path.stem) > last:
+            if path.name not in done and path.stem.isdigit():     # earlier skips count too
                 unconsumed.append(path.stem)
                 body = load(path)
                 if isinstance(body, dict) and body.get('ticket'):
                     returned.append(body['ticket'])
-    return dict(registry=registry(args.session) if args.session else None, state=state, gate_notes=load(args.gate_notes), report=load(args.report), previous=load(args.previous),
+    out, session = Path(args.out), Path(args.session) if args.session else None
+    earlier = sorted(out.glob('history/report-*.json'), key=lambda p: p.stat().st_mtime)
+    report_ = args.report or (out/'report.json' if (out/'report.json').is_file() else None)
+    previous = args.previous or (earlier[-1] if earlier else None)
+    return dict(nodes=read_nodes(session, state),
+                registry=registry(session) if session else None, state=state, gate_notes=load(args.gate_notes), report=load(report_), previous=load(previous),
                 manifest=load(args.manifest), subject=args.subject,
                 beats=load(args.heartbeat) or {}, now=args.now or time.time(), budget=args.budget,
                 returned=returned, unconsumed=unconsumed,
@@ -770,6 +946,7 @@ def main(argv=None):
                  '--packet', '--canaries', '--gate-notes', '--slices'):
         p.add_argument(name)
     p.add_argument('--asked-before', action='store_true')
+    p.add_argument('--all', action='store_true', help='one ruling for each distinct stall')
     p.add_argument('--now', type=float)
     p.add_argument('--budget', type=float, default=30)
     p.add_argument('--env', nargs=2)
@@ -792,6 +969,15 @@ def main(argv=None):
         hashing = keys.supergit()
     except LookupError:
         hashing = None
+    if args.all and o['state'] and stalls(o['state']):
+        found = []
+        for lanes in stalls(o['state']).values():
+            r = audit(dict(o, subject=lanes[0], also=lanes[1:]), ask if args.ask else None, hashing)
+            publish(r, args.out)
+            found.append(dict(subject=r['subject'], also=r['also'], recipient=r['recipient'],
+                              next_action=r['next_action'], open=r['open']))
+        print(json.dumps(dict(rulings=found, stopped=sum(1 + len(r['also']) for r in found))))
+        return 4 if any(r['open'] for r in found) else 0
     record = audit(o, ask if args.ask else None, hashing)
     if record is None:
         print(json.dumps(dict(audit=None, model_calls=0, why='nothing stopped, nothing edited, '
@@ -808,7 +994,7 @@ def main(argv=None):
                           next_action=record['next_action'], recipient=record['recipient'],
                           open=record['open'],
                           model_calls=record['model_calls'])))
-    return 0 if record['next_action'] == 'wait' or record['repair_allowed'] else 4
+    return 0 if record['next_action'] == 'wait' or not set(record['open']) & set(DECISIVE) else 4
 
 
 if __name__ == '__main__':

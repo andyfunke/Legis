@@ -336,10 +336,29 @@ def correct(feature, row, options):
     return change
 
 
+def ruled(options):
+    """The latest of Ariadne's rulings per lane, from --rulings or the report's own folder."""
+    found, folder = {}, getattr(options, 'rulings', None)
+    for path in sorted(Path(folder).glob('*.json')) if folder else []:
+        r = json.loads(path.read_text())
+        for lane in [r.get('subject') or r.get('epoch') or ''] + (r.get('also') or []):
+            found[lane] = r
+    return found
+
+
 def mend(plan, rows, options, record):
     """Heal only the reds, then rerun what they touch."""
     features = {f['name']: f for f in plan['features']}
     reds = [r for r in rows if r['status'] == 'red' and r['feature'] in features]
+    rulings = ruled(options)
+    if rulings:                                          # an open ruling bars the repair
+        import audit
+        for row in list(reds):
+            why = audit.barred(rulings, row['feature'])
+            if why:
+                reds.remove(row)
+                record['heals'].append(dict(feature=row['feature'], test=row['test'],
+                                            status='barred', node=None, why=why, rounds=[]))
     touched = set()
     for row in reds:
         feature = features[row['feature']]
@@ -480,6 +499,13 @@ def page(report):
 def report(plan, out, options):
     record = dict(model_calls=0, heals=[], changes=[])
     out = Path(out)
+    if not getattr(options, 'rulings', None) and (out/'audits').is_dir():
+        options.rulings = out/'audits'
+    if (out/'report.json').is_file():                    # an earlier pass stays on record
+        history = out/'history'
+        history.mkdir(exist_ok=True)
+        (history/f"report-{len(list(history.glob('*.json'))) + 1:03d}.json").write_bytes(
+            (out/'report.json').read_bytes())
     baseline = out/'frozen.json'
     taken_now = not baseline.is_file()
     frozen = freeze(plan, out) if taken_now else json.loads(baseline.read_text())
@@ -511,7 +537,7 @@ def main(argv=None):
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('plan')
     parser.add_argument('--out', required=True)
-    for name in ('--propose', '--pick', '--correct'):
+    for name in ('--propose', '--pick', '--correct', '--rulings'):
         parser.add_argument(name)
     parser.add_argument('--author', default='code author')
     parser.add_argument('--jobs', type=int, default=4)

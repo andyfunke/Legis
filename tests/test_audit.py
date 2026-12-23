@@ -255,6 +255,68 @@ class CentralReport(unittest.TestCase):
         self.assertEqual((second['next_action'], second['recipient']), ('owner decides', 'owner'))
         self.assertFalse(second['repair_allowed'])
 
+    def node(self, address, parents=(), op='megistus.code', read=(), wrote=()):
+        return dict(sg='node', op=op, step='e1/' + address + '#1', **{'in': list(read)},
+                    out=list(wrote), **{'from': [dict(step=p, node=p) for p in parents]})
+
+    def stall(self):
+        return session(held=dict(reason='x'), accepted={'Build/card:b/06': {}},
+                       failures=[dict(address=LANE + '/06', gates=['G2'], edited=False)])
+
+    def test_the_walk_runs_from_the_stopped_step_to_the_specification(self):
+        nodes = {'s': self.node('spec', op='spec'), 'c': self.node(LANE + '/03', ['s']),
+                 'g': self.node(LANE + '/06', ['c'], read=['f:1@a'], wrote=['f:1@b'])}
+        record = run(state=self.stall(), nodes=nodes)
+        self.assertTrue(record['walk']['complete'], record['walk'])
+        self.assertEqual(record['gate_edits'],
+                         [dict(gate=LANE + '/06', status='verified by hash')])
+        self.assertEqual(field(record, 'Class'), 'Evidence Defect')
+        self.assertFalse(record['repair_allowed'])
+
+    def test_a_missing_node_is_named_and_not_guessed_over(self):
+        nodes = {'g': self.node(LANE + '/06', ['gone'])}
+        record = run(state=self.stall(), nodes=nodes)
+        self.assertFalse(record['walk']['complete'])
+        self.assertIn('gone', record['walk']['gaps'][0])
+        self.assertEqual(field(record, 'First Divergence'), 'Open')
+
+    def test_a_run_with_no_nodes_is_marked_reported(self):
+        record = run(state=self.stall())
+        self.assertFalse(record['walk']['complete'])
+        self.assertEqual(record['First Divergence']['basis'], 'reported')
+
+    def test_a_live_worker_does_not_hide_a_dead_one(self):
+        state = session(active=True)
+        state['active']['t2'] = dict(state['active']['t1'])
+        record = run(state=state, beats=dict(t1=999.0, t2=1.0))
+        self.assertEqual(field(record, 'State'), 'Dropped')
+
+    def test_every_stopped_step_is_grouped_by_cause(self):
+        state = session(held=dict(reason='unqualified crossing: G2'))
+        state['deferred']['Build/card:b'] = dict(address='Build/card:b/03',
+                                                 reason='unqualified crossing: G6')
+        self.assertEqual(list(audit.stalls(state).values()), [[LANE, 'Build/card:b']])
+
+    def test_a_control_ruled_defective_is_refused(self):
+        state = session(held=dict(reason='x'), failures=[dict(address=LANE + '/06', gates=['G2'])],
+                        accepted={'Build/card:b/06': dict(G1='PASS', actor='j',
+                                                          notes='I edited the test.')})
+        calls = Calls(admitted_defects=[dict(witness='W5', quote='I edited the test.',
+                                             defect='edit', edited=True)])
+        record = run(calls, state=state)
+        self.assertEqual(field(record, 'First Divergence'), 'Open', record['refused'])
+
+    def test_only_a_code_class_unlocks_code_repair(self):
+        rulings = {LANE: dict(repair_allowed=False, open=[]), 'Build/edge:c:d': dict(
+            repair_allowed=False, open=['Class'])}
+        for card in ('a', 'c', 'd'):
+            self.assertIn('no repair', audit.barred(rulings, card))
+        self.assertIsNone(audit.barred(rulings, 'b'))
+        self.assertIn('no repair', audit.barred({'Build/ROOT': dict(repair_allowed=False)}, 'b'))
+        record = run(state=session(held=dict(reason='x')), report=report(row('hollow')))
+        self.assertEqual(field(record, 'Class'), 'Evidence Defect')
+        self.assertFalse(record['repair_allowed'])
+
     def test_the_record_goes_into_the_central_report_and_stays(self):
         import report as central
         with tempfile.TemporaryDirectory() as temp:
