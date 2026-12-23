@@ -92,7 +92,7 @@ STEPS = [
          ['Pin', 'claims', 'frozen tests', 'report run', 'matrix', 'tombstone records', 'Knot', 'Rubric', 'keys'],
          ['verdict'], ['I12', 'I14'], 'six PASS, examiner PASS, tree hash unchanged', 'I12; void: tick judge-void -> judge-fail'),
     _row('I14', 'CLOSE', 'code, then host', ['Knot', 'report run', 'matrix', 'tombstone records', 'frozen tests',
-                                              'verdict', 'Pin', 'request text'], ['Andy'], ['Andy'],
+                                              'verdict', 'Pin', 'request text'], ['owner'], ['owner'],
          'every seam TIED or TOMBSTONED; examiner PASS', 'HOLD open-seam; tick push -> push-failed'),
 ]
 RUN_ORDER = ['I1', 'I3', 'I2', 'I4', 'I5', 'I6', 'I7']
@@ -175,10 +175,13 @@ def tick(ctx, cause, hold_cause):
 def retry(ctx, cause, hold_cause, fn):
     while True:
         try:
-            return fn()
+            result = fn()
+            ctx.refusal = None
+            return result
         except Exception as error:
             if not refused(error):
                 raise
+            ctx.refusal = str(error)
             tick(ctx, cause, hold_cause)
 
 
@@ -390,8 +393,8 @@ def I4(ctx, knot, only=None):
             now = []
             for direction in ('up', 'down'):
                 reply = valid(['claims'], retry(ctx, 'refused:I4', 'claim-unsettled', lambda d=direction: ctx.workers.claim(
-                    dict(seam_group=seams, neighbors=[s for s in knot['seams'] if s not in seams][:8],
-                         spec=ctx.spec, round=round_no, direction=d))), 'claim')
+                    dict(request=ctx.request, seam_group=seams, neighbors=[s for s in knot['seams'] if s not in seams][:8],
+                         spec=ctx.spec, round=round_no, direction=d, prior=made))), 'claim')
                 now = reply['claims']
             texts = sorted(norm(c['text']) for c in now)
             made = now
@@ -449,13 +452,22 @@ def rubric_gaps(rubric, knot, base, request):
 
 def I5(ctx, claims, knot, base):
     enter(ctx, 'I5', [])
-    reply = valid(['rubric'], retry(ctx, 'refused:I5', 'ambiguous', lambda: ctx.workers.rubric(
-        dict(request=ctx.request, claims=claims, seams=knot['seams'],
-             base_green=sorted(i for i, s in base['rows'].items() if s == 'green')))), 'rubric')
+    def ask_rubric(**more):
+        got = valid(['rubric'], ctx.workers.rubric(dict(request=ctx.request, claims=claims, seams=knot['seams'], **more)), 'rubric')
+        for row in got['rubric'].get('forbid', []):
+            if not isinstance(row, dict) or not isinstance(row.get('name'), str) or not row['name']:
+                raise Refused('rubric: every forbid row needs a string field "name" (one name per row)')
+        loose = [g['reason'] for g in rubric_gaps(got['rubric'], knot, base, ctx.request)
+                 if not g['seam'] and not g['claim'] and g['reason'] != 'keep-red']
+        if loose:
+            raise Refused('rubric: ' + '; '.join(loose[:4]) + '. A forbid name must be a code symbol that exists in the seams '
+                          '(a function, command or field); a test that must go is a removal seam in a change row, not a forbid name.')
+        return got
+    reply = retry(ctx, 'refused:I5', 'ambiguous', lambda: ask_rubric(
+        base_green=sorted(i for i, s in base['rows'].items() if s == 'green')))
     if reply.get('readings'):
         reading = janus_pick(ctx, reply['readings'], 'ambiguous')
-        reply = valid(['rubric'], ctx.workers.rubric(dict(request=ctx.request, claims=claims,
-                                                          seams=knot['seams'], reading=reading, base_green=[])), 'rubric')
+        reply = ask_rubric(reading=reading, base_green=[])
     ctx.rubric = reply['rubric']
     changed = {x for row in ctx.rubric.get('change', []) for x in row.get('seams', [])}
     kept = {x for row in ctx.rubric.get('keep', []) for x in row.get('seams', [])}
@@ -507,7 +519,7 @@ def I6(ctx, pin, base, rubric, claims):
                 'tests')
             files.update(reply['files'])
             witness = reply['witness']
-        tomb = tombtests.write(rubric, work)
+        tomb = tombtests.write(rubric, work, ctx.knot['seams'])
         for path, text in {**files, **tomb}.items():
             target = work / path
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -545,9 +557,26 @@ def I7(ctx, rubric, knot, claims, tests):
     for move in moves:
         move.setdefault('seams', [])
         move['made'] = not all(t in known for t in move['targets']) and move['kind'] == 'add'
+    # A move that only writes into a test file is not a move: the tests were written and frozen at I6.
+    def in_tests(m):
+        zs = m.get('zones') or ([m['zone']] if m.get('zone') else [])
+        return bool(zs) and all(z['file'] in ctx.frozen for z in zs)
+    dropped = [m for m in moves if in_tests(m)]
+    if dropped and len(dropped) < len(moves):
+        gone = {x for m in dropped for x in m['seams']}
+        moves = [m for m in moves if m not in dropped]
+        knot = copy.deepcopy(knot)
+        for seam in knot['seams']:
+            if seam['id'] in gone:
+                seam['keep'] = True
     if len(moves) > MAX_MOVES:
         raise Stop('pillar', f'{len(moves)} moves')
-    problems = order.check(moves, knot)
+    # Test files are written, frozen and hashed at I6, so a seam inside one needs no move.
+    seen = copy.deepcopy(knot)
+    for seam in seen['seams']:
+        if seam['file'] in ctx.frozen:
+            seam['keep'] = True
+    problems = order.check(moves, seen)
     if any(p.startswith('pillar') for p in problems):
         raise Stop('pillar', problems[0])
     if problems:
@@ -757,6 +786,8 @@ def settle(ctx, scope, cand, queue, rubric, base, claims):
 
 
 def commit_station(ctx, scope):
+    if not ctx.host.has_changes(ctx):          # a station whose text was already in place commits nothing
+        return
     retry(ctx, 'commit', 'commit-fault', lambda: ctx.host.commit_station(ctx, scope))
     ctx.branch = ctx.pin['branch']
     shifted = copy.deepcopy(ctx.knot['moves'])

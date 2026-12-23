@@ -531,9 +531,9 @@ class RailTable(unittest.TestCase):
             for item in s['input']:
                 self.assertTrue(item in produced or item in isis.EXTERNAL, (s['id'], item))
             for item in s['output']:
-                self.assertTrue(item in consumed or item == 'Andy', (s['id'], item))
+                self.assertTrue(item in consumed or item == 'owner', (s['id'], item))
             for r in s['recipient']:
-                self.assertTrue(r in ids or r == 'Andy', (s['id'], r))
+                self.assertTrue(r in ids or r == 'owner', (s['id'], r))
             import re
             causes = re.findall(r'(?:HOLD|->) ([a-z-]+)', s['fail'])
             steps = re.findall(r'\bI\d+\b', s['fail'])

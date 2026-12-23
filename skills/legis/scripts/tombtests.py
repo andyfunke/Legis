@@ -13,7 +13,7 @@ import re
 import unittest
 from pathlib import Path
 
-NAME = {name!r}
+NAME = {name!r}   # the last part of a dotted name: the tests look for the bare identifier
 EXCEPT = {allowed}
 ROOT = Path(__file__).resolve().parents[1]
 WORD = re.compile(r"(?<![\\w])" + re.escape(NAME) + r"(?![\\w])")
@@ -27,7 +27,8 @@ def trees():
 
 
 def site(path, node):
-    return [str(path.relative_to(ROOT)), node.lineno] in EXCEPT
+    where = str(path.relative_to(ROOT))
+    return any(e[0] == where and (e[1] == node.lineno if len(e) == 2 else e[1] <= node.lineno <= e[2]) for e in EXCEPT)
 
 
 class Gone{row}(unittest.TestCase):
@@ -56,7 +57,8 @@ class Gone{row}(unittest.TestCase):
                 if path.suffix == ".py":
                     continue
                 if WORD.search(row):
-                    self.assertIn([str(path.relative_to(ROOT)), number], EXCEPT, f"{{NAME}} in {{path}}:{{number}}")
+                    self.assertTrue(any(e[0] == str(path.relative_to(ROOT)) and (e[1] == number if len(e) == 2 else e[1] <= number <= e[2])
+                                        for e in EXCEPT), f"{{NAME}} in {{path}}:{{number}}")
         for path, tree in trees():
             for node in ast.walk(tree):
                 if isinstance(node, ast.Constant) and isinstance(node.value, str) and WORD.search(node.value):
@@ -74,9 +76,12 @@ if __name__ == "__main__":
 '''
 
 
-def write(rubric, root=None):
+def write(rubric, root=None, seams=None):
+    """`seams` (the Knot's list) lets an `except` entry be a seam id; it becomes [file, first line, last line]."""
+    where = {s["id"]: [s["file"], s["span"][0], s["span"][1]] for s in seams or []}
     files = {}
     for row in rubric.get("forbid", []):
-        text = TEMPLATE.format(name=row["name"], allowed=json.dumps(row.get("except", [])), row=row["id"])
+        allowed = [where[e] if isinstance(e, str) and e in where else e for e in row.get("except", [])]
+        text = TEMPLATE.format(name=row["name"].split(".")[-1], allowed=json.dumps(allowed), row=row["id"])
         files[f"tests/test_tombstone_{row['id']}.py"] = text
     return files
