@@ -95,7 +95,8 @@ class Report(unittest.TestCase):
     def test_a_red_under_an_open_ruling_is_not_healed(self):
         self.green_pair(add='a - b')
         self.write(self.dir/'out/audits/001-a.json',
-                   json.dumps(dict(subject='Build/card:a', repair_allowed=False, open=['Class'])))
+                   json.dumps(dict(subject='Build/card:a', repair_allowed=False, open=['Class'],
+                              hold=dict(lifts='a newer ruling'))))
         found = self.run_report()
         self.assertEqual(self.calls(), [c for c in self.calls() if 'adds' not in str(c)])
         self.assertIn('barred', [h['status'] for h in found['heals'] if h['feature'] == 'a'])

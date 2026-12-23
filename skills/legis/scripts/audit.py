@@ -140,6 +140,8 @@ def barred(rulings, card, revision=None):
     """Why this card's code may not be repaired under the rulings {lane: record}, or None.
     Every repair path asks. A ruling on the whole run or on a crossing covers each card in it."""
     for lane, r in rulings.items():
+        if not r.get('hold') and not (r.get('repair_allowed') and r.get('live')):
+            continue                              # information about no live stop holds nothing
         name = lane.partition('/')[2] if '/' in lane else lane
         kind, _, rest = name.partition(':')
         cards = rest.split(':') if kind == 'edge' else [rest or kind]
@@ -278,6 +280,13 @@ def gate_bytes(state, address):
 
 
 
+def clean_control(accepted, address, dirty):
+    """An intact accepted step of another lane in the same run, the same position first."""
+    clean = [a for a in accepted if a not in dirty and lane_of(a) != lane_of(address)]
+    step = address.rsplit('/', 1)[-1]
+    return next((a for a in clean if a.rsplit('/', 1)[-1] == step), clean[0] if clean else None)
+
+
 def events(state, report, gate_notes):
     """Departures from the contract, in causal order, each from the recipient's side."""
     found = []
@@ -287,8 +296,7 @@ def events(state, report, gate_notes):
         | {a for a in state.get('gate_hashes') or {} if gate_bytes(state, a)}
     for i, failure in enumerate(state.get('gate_failures', [])):
         address = failure['address']
-        control = next((a for a in accepted if a.rsplit('/', 1)[1] == address.rsplit('/', 1)[1]
-                        and lane_of(a) != lane_of(address) and a not in dirty), None)
+        control = clean_control(accepted, address, dirty)
         kept = state.get('gate_repairs', {})
         note = next((r['open']['notes'] for k, r in kept.items()
                      if k.endswith('/' + address) and r.get('open')), gate_notes.get(address))
@@ -312,8 +320,7 @@ def events(state, report, gate_notes):
                 intended='the judged files unchanged by the gate',
                 actual='the judged files changed during the gate (hashes differ)',
                 notes=None, revision=state.get('current', {}).get(epoch_of(lane_of(address)), 'v1'),
-                control=next((a for a in accepted if a != address
-                              and not gate_bytes(state, a)), None)))
+                control=clean_control(accepted, address, dirty)))
     rows = (report or {}).get('rows', [])
     control = next((r['feature'] + '/' + r['test'] for r in rows
                     if r['status'] == 'green' and r['test'] != 'wiring'), None)
@@ -428,6 +435,8 @@ def audit(o, ask=None, hashing=None):
     w = Witnesses(hashing)
     found = events(state, report, o.get('gate_notes') or {})
     active, held = state.get('active', {}), state.get('deferred', {})
+    o = dict(o, beats=dict({t: r['beat'] for t, r in active.items() if r.get('beat')},
+                           **o['beats']))
     edited = [e for e in found if e['kind'] in ('gate edited', 'test edited')]
     stuck = {(h.get('feature'), h.get('test')) for h in (report or {}).get('heals', [])
              if h.get('status') != 'healed'}
@@ -485,6 +494,9 @@ def audit(o, ask=None, hashing=None):
             gate_record={k: v for k, v in state.get('gate_repairs', {}).items()
                          if lane and ('/' + lane + '/') in ('/' + k)},
             gate_edit_check=state.get('gate_edit_check'),
+            admitted=(state.get('jobs') or {}).get(str(lane).partition('/')[0]),
+            dispatches=[r for r in state.get('ledger', [])
+                        if r.get('ticket') in set(tickets) | set((held.get(lane) or {}).get('active', {}))],
             session_complete=state.get('complete'))))
     else:
         value, why = OPEN, 'no session state was given'
@@ -504,8 +516,11 @@ def audit(o, ask=None, hashing=None):
         record['First Divergence'] = dict(value=chosen['address'], intended=chosen['intended'],
                                           actual=chosen['actual'], control=chosen['control'])
         if not chosen['control']:
+            defective = sorted(a for a in state.get('accepted', {})) + sorted(
+                f['address'] for f in state.get('gate_failures', []))
+            record['defective_controls'] = [a for a in defective if a != chosen['address']]
             record['First Divergence']['value'] = OPEN
-            record['First Divergence']['why'] = 'no intact passing control in this run'
+            record['First Divergence']['why'] = 'no clean control: every candidate is defective'
         cite['First Divergence'].append(w.add('followed', lane, followed(state, chosen)))
     else:
         record['First Divergence'] = dict(value=OPEN, why='no recorded departure for ' + str(lane))
@@ -707,15 +722,16 @@ def audit(o, ask=None, hashing=None):
     flagged = list(merged.values())
     bad_gates = {f['gate'] for f in flagged} | {r['gate'] for r in reported}
     if record['First Divergence'].get('control') in bad_gates:
-        clean = next((a for a in state.get('accepted', {}) if a not in bad_gates
-                      and a.rsplit('/', 1)[1] == record['First Divergence']['control'].rsplit('/', 1)[1]
-                      and lane_of(a) != lane), None)
+        clean = clean_control(state.get('accepted', {}), record['First Divergence']['value'],
+                              bad_gates | {f['address'] for f in state.get('gate_failures', [])})
         record['refused'].append(dict(field='First Divergence',
                                       claimed=record['First Divergence']['control'],
                                       why='the control is itself ruled defective'))
         record['First Divergence']['control'] = clean
         if not clean:
-            record['First Divergence'].update(value=OPEN, why='no control that is itself clean')
+            record['defective_controls'] = sorted(bad_gates)
+            record['First Divergence'].update(
+                value=OPEN, why='no clean control: every candidate is defective')
     here = [f for f in flagged if epoch_of(lane_of(f['gate'])) == epoch]
     elsewhere = [f for f in flagged if f not in here]
     if elsewhere:
@@ -752,6 +768,17 @@ def audit(o, ask=None, hashing=None):
         record['Approval Point'] = dict(value=OPEN, why='no gate or grant record shows what '
                                         'admitted this')
 
+    # What changed between revisions, from the nodes and the repairs
+    changes = dict(
+        current=(state.get('current') or {}).get(epoch),
+        repairs=[{k: c.get(k) for k in ('original_revision', 'returned')}
+                 for c in (state.get('children') or {}).values() if c.get('owner') == epoch],
+        nodes=[dict(step=n.get('step'), read=n.get('in'), wrote=n.get('out')) for n in path
+               if {k.split('@')[0] for k in n.get('in', [])}
+               & {k.split('@')[0] for k in n.get('out', [])}])
+    if any(changes.values()):
+        cite['Approval Point'].append(w.add('revisions', epoch or 'run', changes))
+
     # Claims to reopen: whatever stands on the faulted or flagged epochs
     edges = (o.get('manifest') or {}).get('crossings', [])
     accepted = state.get('accepted', {})
@@ -771,6 +798,8 @@ def audit(o, ask=None, hashing=None):
             record[f] = dict(value=OPEN, why='no witness', witnesses=[])
     record['witnesses'] = w.rows
     record['spec_slice'] = 'given' if specs else slice_problem or 'none'
+    stopped = set(held) | {r.get('lane') for r in active.values()}
+    record['live'] = not state.get('complete') and bool(stopped & ({lane} | set(record['also'])))
     return close(record, o.get('asked_before'))
 
 
@@ -778,6 +807,9 @@ def missing(record, field):
     """(the witness that would close this field, who fetches it)."""
     if field == 'State':
         return 'a progress mark for the open ticket', 'host operator'
+    if field == 'First Divergence' and record.get('defective_controls'):
+        return ('a fresh gate, run read-only on an unchanged neighbouring suite, in place of '
+                + ', '.join(record['defective_controls'][:5]), 'horus')
     if field == 'First Divergence':
         return 'an intact passing control and the receiving side\'s record', 'horus'
     if field == 'Approval Point':
@@ -822,6 +854,10 @@ def close(record, asked_before=False):
     record['judgments'] = judge(record)
     if 'FAIL' in record['judgments'].values():
         record.update(repair_allowed=False, recipient='owner', next_action='owner decides')
+    record['hold'] = dict(
+        lifts='the step returns' if record['next_action'] == 'wait' else
+        f"'{record['next_action']}' is done, or a newer ruling on the same step") \
+        if record.get('live') and not record['repair_allowed'] else None
     return record
 
 
@@ -850,6 +886,10 @@ def block(rulings):
     """The audit section of the central report."""
     lines = []
     for r in rulings:
+        if 'called_because' not in r:                     # an owner's decision, not a ruling
+            lines += ['', f"## Owner decision: {r.get('subject')}: repair "
+                      f"{'allowed' if r.get('repair_allowed') else 'refused'}. {r.get('decided', '')}"]
+            continue
         lines += ['', f"## Audit: {r['subject']} ({', '.join(r['called_because'])})", '',
                   '| Field | Ruling | Witnesses |', '|---|---|---|']
         for f in FIELDS:

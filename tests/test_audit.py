@@ -307,15 +307,51 @@ class CentralReport(unittest.TestCase):
         self.assertEqual(field(record, 'First Divergence'), 'Open', record['refused'])
 
     def test_only_a_code_class_unlocks_code_repair(self):
-        rulings = {LANE: dict(repair_allowed=False, open=[]), 'Build/edge:c:d': dict(
+        held = dict(lifts='a newer ruling')
+        rulings = {LANE: dict(repair_allowed=False, open=[], hold=held), 'Build/edge:c:d': dict(hold=held,
             repair_allowed=False, open=['Class'])}
         for card in ('a', 'c', 'd'):
             self.assertIn('no repair', audit.barred(rulings, card))
         self.assertIsNone(audit.barred(rulings, 'b'))
-        self.assertIn('no repair', audit.barred({'Build/ROOT': dict(repair_allowed=False)}, 'b'))
+        self.assertIn('no repair', audit.barred({'Build/ROOT': dict(repair_allowed=False, hold=held)}, 'b'))
         record = run(state=session(held=dict(reason='x')), report=report(row('hollow')))
         self.assertEqual(field(record, 'Class'), 'Evidence Defect')
         self.assertFalse(record['repair_allowed'])
+
+    def test_a_finished_run_ruling_holds_nothing(self):
+        record = run(state=session(complete=True), asked='what happened')
+        self.assertIsNone(record['hold'])
+        self.assertIsNone(audit.barred({'': record}, 'anything'))
+
+    def test_every_hold_names_what_lifts_it(self):
+        record = run(state=session(held=dict(reason='x')))
+        self.assertIn('newer ruling', record['hold']['lifts'])
+        self.assertIn('no repair', audit.barred({LANE: record}, 'a'))
+
+    def test_with_every_control_defective_she_asks_for_one_by_name(self):
+        state = session(held=dict(reason='x'), failures=[dict(address=LANE + '/06', gates=['G2']),
+                        dict(address='Build/card:b/06', gates=['G2'])])
+        first = run(state=state)
+        self.assertEqual(first['First Divergence']['why'],
+                         'no clean control: every candidate is defective')
+        self.assertEqual(first['defective_controls'], ['Build/card:b/06'])
+        asked = [m for m in first['missing'] if m['field'] == 'First Divergence'][0]
+        self.assertIn('fresh gate', asked['witness'])
+        self.assertEqual(asked['fetched_by'], 'horus')
+        self.assertEqual(run(state=state, asked_before=True)['recipient'], 'owner')
+
+    def test_receipts_heartbeats_and_revision_changes_are_witnesses(self):
+        state = session(active=True)
+        state['jobs'] = dict(Build=dict(decision='accept'))
+        state['ledger'] = [dict(ticket='t1', operator='megistus.code', phase='execute')]
+        state['active']['t1']['beat'] = 999.0
+        state['children'] = dict(c=dict(owner='a', original_revision='v1', returned='e'))
+        record = run(state=state, asked='status')
+        self.assertEqual(field(record, 'State'), 'Running')
+        facts = {w['kind']: w['fact'] for w in record['witnesses']}
+        self.assertEqual(facts['ticket']['admitted'], dict(decision='accept'))
+        self.assertEqual(len(facts['ticket']['dispatches']), 1)
+        self.assertEqual(facts['revisions']['repairs'][0]['original_revision'], 'v1')
 
     def test_the_record_goes_into_the_central_report_and_stays(self):
         import report as central
