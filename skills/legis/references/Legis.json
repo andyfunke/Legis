@@ -42,6 +42,10 @@
       "recipient": "trismegistus",
       "output": "candidate_code"
     },
+    "horus.run_suite": {
+      "recipient": "bound runner",
+      "output": "suite_run"
+    },
     "horus.epoch_join": {
       "recipient": "horus",
       "output": "epoch_candidate"
@@ -231,7 +235,7 @@
       "lanes": [
         [
           "EACH_CARD",
-          "horus.swarm_dispatch @plan @code horus.epoch_join horus.epoch_qualify"
+          "horus.swarm_dispatch @plan @code horus.run_suite horus.epoch_join horus.epoch_qualify"
         ]
       ]
     },
@@ -263,7 +267,7 @@
       "lanes": [
         [
           "ROOT",
-          "examiner.independent @root horus.root_join"
+          "horus.run_suite examiner.independent @root horus.root_join"
         ]
       ]
     },
@@ -289,7 +293,7 @@
       ],
       [
         "OWNER",
-        "@repair horus.flash horus.reopen"
+        "@repair horus.flash horus.run_suite horus.reopen"
       ],
       [
         "EACH_READER",

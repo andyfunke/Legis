@@ -29,7 +29,7 @@ class TestLegis(unittest.TestCase):
         self.m["healing"] = dict(run="repair-1", caller=caller, owner="producer",
                                  readers=["first", "second"], original_revision="v1")
         nodes = compile_rail(self.m)["nodes"]
-        self.assertEqual(len(nodes), 34)
+        self.assertEqual(len(nodes), 35)
         self.assertEqual(nodes[-1]["resume"]["address"], node["address"])
         self.assertEqual(nodes[-1]["resume"]["attempt"], 8)
         self.assertNotIn("ticket", nodes[-1]["resume"])
@@ -37,6 +37,24 @@ class TestLegis(unittest.TestCase):
         caller["operator"] = "horus.deliver"
         with self.assertRaises(ValueError):
             compile_rail(self.m)
+
+    def test_every_build_and_repair_runs_the_suite(self):
+        rail = compile_rail(self.m)
+        ops = {}
+        for n in rail["nodes"]:
+            ops.setdefault(n["scope"], []).append(n["operator"])
+        build = ops["card:reader"]
+        self.assertLess(build.index("megistus.code"), build.index("horus.run_suite"))
+        self.assertLess(build.index("horus.run_suite"), build.index("horus.epoch_join"))
+        root = ops["ROOT"]
+        self.assertLess(root.index("horus.run_suite"), root.index("examiner.independent"))
+        node = next(n for n in rail["nodes"] if n["scope"] == "card:reader" and n.get("gate"))
+        caller = dict(identity=rail["identity"], operator=node["operator"],
+                      address=node["address"], ticket="t1", attempt=1)
+        self.m["healing"] = dict(run="repair-1", caller=caller, owner="producer",
+                                 readers=["reader"], original_revision="v1")
+        repair = [n["operator"] for n in compile_rail(self.m)["nodes"] if n["scope"] == "owner:producer"]
+        self.assertEqual(repair[repair.index("horus.flash") + 1], "horus.run_suite")
 
     def test_duplicate_card(self):
         self.m["cards"].append("reader")
