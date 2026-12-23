@@ -544,7 +544,8 @@ def audit(o, ask=None, hashing=None):
             record['First Divergence'].update(value=first, intended=chosen['intended'],
                                               actual=chosen['actual'])
     elif chosen:
-        record['First Divergence'].update(basis='reported', why='walk incomplete: ' + gaps_[0])
+        record['First Divergence'].update(basis='reported')
+        record['First Divergence'].setdefault('why', 'walk incomplete: ' + gaps_[0])
 
     # Canary
     canaries = list(o.get('canaries') or [])
