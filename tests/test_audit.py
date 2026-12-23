@@ -291,11 +291,26 @@ class CentralReport(unittest.TestCase):
         record = run(state=state, beats=dict(t1=999.0, t2=1.0))
         self.assertEqual(field(record, 'State'), 'Dropped')
 
-    def test_every_stopped_step_is_grouped_by_cause(self):
-        state = session(held=dict(reason='unqualified crossing: G2'))
+    def test_only_a_shared_mechanical_cause_is_one_group(self):
+        state = session(held=dict(reason='no frozen tests for a'))
         state['deferred']['Build/card:b'] = dict(address='Build/card:b/03',
-                                                 reason='unqualified crossing: G6')
+                                                 reason='no frozen tests for b')
         self.assertEqual(list(audit.stalls(state).values()), [[LANE, 'Build/card:b']])
+        for lane in state['deferred']:
+            state['deferred'][lane]['reason'] = 'unqualified crossing: G2'
+        self.assertEqual(len(audit.stalls(state)), 2)
+
+    def test_a_silent_worker_is_marked_by_its_own_limit_and_costs_no_call(self):
+        state = session(held=dict(reason='interrupted', reconcile=True))
+        state['deferred'][LANE]['active'] = dict(t9=dict(silent=900.0, limit=600))
+        calls = Calls()
+        record = run(calls, state=state)
+        self.assertEqual(field(record, 'State'), 'Dropped')
+        self.assertIn('600', record['State']['why'])
+        self.assertEqual((calls.packets, record['recipient'], record['open']),
+                         ([], 'host operator', ['First Divergence'] if record['First Divergence']
+                          ['value'] == 'Open' else []))
+        self.assertFalse(record['repair_allowed'])
 
     def test_a_control_ruled_defective_is_refused(self):
         state = session(held=dict(reason='x'), failures=[dict(address=LANE + '/06', gates=['G2'])],

@@ -367,6 +367,14 @@ def ruled(options):
     return found
 
 
+def barred_now(options, feature):
+    rulings = ruled(options)
+    if not rulings:
+        return None
+    import audit
+    return audit.barred(rulings, feature)
+
+
 def mend(plan, rows, options, record):
     """Heal only the reds, then rerun what they touch."""
     features = {f['name']: f for f in plan['features']}
@@ -397,7 +405,7 @@ def mend(plan, rows, options, record):
             if found['status'] == 'healed':
                 touched.add(row['feature'])
                 break
-            if turn == 2 or not options.correct:
+            if turn == 2 or not options.correct or barred_now(options, row['feature']):
                 break
             change = correct(feature, row, options)
             record['model_calls'] += 1
