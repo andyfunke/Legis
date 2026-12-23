@@ -357,10 +357,37 @@ def correct(feature, row, options):
     return change
 
 
+def ruled(options):
+    """The latest of Ariadne's rulings per lane, from --rulings or the report's own folder."""
+    found, folder = {}, getattr(options, 'rulings', None)
+    for path in sorted(Path(folder).glob('*.json')) if folder else []:
+        r = json.loads(path.read_text())
+        for lane in [r.get('subject') or r.get('epoch') or ''] + (r.get('also') or []):
+            found[lane] = r
+    return found
+
+
+def barred_now(options, feature):
+    rulings = ruled(options)
+    if not rulings:
+        return None
+    import audit
+    return audit.barred(rulings, feature)
+
+
 def mend(plan, rows, options, record):
     """Heal only the reds, then rerun what they touch."""
     features = {f['name']: f for f in plan['features']}
     reds = [r for r in rows if r['status'] == 'red' and r['feature'] in features]
+    rulings = ruled(options)
+    if rulings:                                          # an open ruling bars the repair
+        import audit
+        for row in list(reds):
+            why = audit.barred(rulings, row['feature'])
+            if why:
+                reds.remove(row)
+                record['heals'].append(dict(feature=row['feature'], test=row['test'],
+                                            status='barred', node=None, why=why, rounds=[]))
     touched = set()
     for row in reds:
         feature = features[row['feature']]
@@ -378,7 +405,7 @@ def mend(plan, rows, options, record):
             if found['status'] == 'healed':
                 touched.add(row['feature'])
                 break
-            if turn == 2 or not options.correct:
+            if turn == 2 or not options.correct or barred_now(options, row['feature']):
                 break
             change = correct(feature, row, options)
             record['model_calls'] += 1
@@ -495,12 +522,23 @@ def page(report):
             lines += ['', '## ' + title, '']
             lines += ['- ' + json.dumps({k: v for k, v in i.items() if k != 'rounds'}
                                         if isinstance(i, dict) else i)[:600] for i in items]
-    return '\n'.join(lines) + '\n'
+    text = '\n'.join(lines) + '\n'
+    if report.get('audits'):
+        import audit                                  # Ariadne's records stay in the one report
+        text += audit.block(report['audits'])
+    return text
 
 
 def report(plan, out, options):
     record = dict(model_calls=0, heals=[], changes=[], edits=[])
     out = Path(out)
+    if not getattr(options, 'rulings', None) and (out/'audits').is_dir():
+        options.rulings = out/'audits'
+    if (out/'report.json').is_file():                    # an earlier pass stays on record
+        history = out/'history'
+        history.mkdir(exist_ok=True)
+        (history/f"report-{len(list(history.glob('*.json'))) + 1:03d}.json").write_bytes(
+            (out/'report.json').read_bytes())
     baseline = out/'frozen.json'
     taken_now = not baseline.is_file()
     frozen = freeze(plan, out) if taken_now else json.loads(baseline.read_text())
@@ -521,6 +559,7 @@ def report(plan, out, options):
     result['canaries'] = raised(plan, seen, rows, record['changes'], options.author)
     result['canary_registry'] = register(result['canaries'], out)
     result['frozen'] = 'taken by this run' if taken_now else 'frozen.json'
+    result['audits'] = [json.loads(p.read_text()) for p in sorted((out/'audits').glob('*.json'))]
     result['files'] = product_files(plan)
     (out/'report.json').write_text(json.dumps(result, indent=1, sort_keys=True))
     (out/'report.md').write_text(page(result))
@@ -532,7 +571,7 @@ def main(argv=None):
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('plan')
     parser.add_argument('--out', required=True)
-    for name in ('--propose', '--pick', '--correct'):
+    for name in ('--propose', '--pick', '--correct', '--rulings'):
         parser.add_argument(name)
     parser.add_argument('--author', default='code author')
     parser.add_argument('--jobs', type=int, default=4)
