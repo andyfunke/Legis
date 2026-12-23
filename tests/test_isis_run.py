@@ -70,7 +70,15 @@ class Workers:
 
     def tests(self, req):
         self.calls.append('tests')
-        return dict(files={'tests/test_c1_text.py': TEST_A})
+        right = VALIDATE + 'def add(tasks, text):\n    tasks.append(store.Task(validate_text(text)))\n    return tasks\n'
+        decoy = dict(why='accepts any text', files={'cli.py': 'def add(tasks, text):\n    tasks.append(store.Task(text))\n    return tasks\n'
+                                                       '\n\ndef validate_text(text):\n    return text\n'})
+        base = dict(why='stops at 80 only', files={'cli.py': 'def add(tasks, text):\n    tasks.append(store.Task(text[:80]))\n    return tasks\n'})
+        entry = lambda: dict(kind='change', right={'cli.py': right}, wrong=[decoy])
+        return dict(files={'tests/test_c1_text.py': TEST_A}, witness={
+            'test_c1_text.AddRejects.test_c1_empty_text_is_rejected': entry(),
+            'test_c1_text.AddRejects.test_c1_long_text_is_rejected': dict(kind='change', right={'cli.py': right},
+                                                                         wrong=[decoy, base])})
 
     def plan(self, req):
         self.calls.append('plan')
@@ -255,6 +263,14 @@ class Limits(Base):
         ok = self.ctx(born=lambda work, files, tomb: {t: 'BORN_RED' for t in ['x']})
         self.assertEqual(self.deliver(ok)['counts']['red'], 0)
 
+    def test_born_py_rejects_tests_without_a_witness(self):
+        real = self.workers.tests
+        self.workers.tests = lambda req: dict(real(req), witness={})
+        ctx = self.ctx()
+        with self.assertRaises(isis.Held) as caught:
+            self.deliver(ctx)
+        self.assertEqual(caught.exception.record['cause'], 'bad-test')
+
     def test_t8_a_worker_that_fails_four_times_holds_on_the_fourth(self):
         calls = []
 
@@ -344,7 +360,22 @@ class ExportWorkers(Workers):
                                 forbid=[]), readings=[])
 
     def tests(self, req):
-        return dict(files={'tests/test_c1_export.py': TEST_B})
+        cli_right = ('COMMANDS = {"add": add, "list": list_tasks, "done": done, "archive": archive, '
+                     '"export": lambda tasks: __import__("export").to_csv(tasks)}\n'
+                     'HELP = "commands: add, list, done, archive, export"\n')
+        wrong_table = 'COMMANDS = {"add": add, "list": list_tasks, "done": done, "archive": archive, "exports": None}\n'
+        wrong_csv = ('COMMANDS = {"add": add, "list": list_tasks, "done": done, "archive": archive, '
+                     '"export": lambda tasks: "wrong"}\n')
+        wrong_help = 'HELP = "commands: add, list"\n'
+        right = {'cli.py': cli_right, 'export.py': EXPORT_PY}
+        base = 'test_c1_export.Export.'
+        return dict(files={'tests/test_c1_export.py': TEST_B}, witness={
+            base + 'test_c1_export_is_registered': dict(kind='change', right=right,
+                                                       wrong=[dict(why='wrong key', files={'cli.py': wrong_table})]),
+            base + 'test_c1_export_makes_csv': dict(kind='change', right=right, base_raises='KeyError',
+                                                   wrong=[dict(why='wrong output', files={'cli.py': wrong_csv})]),
+            base + 'test_c1_help_names_export': dict(kind='change', right=right,
+                                                    wrong=[dict(why='help unchanged but shorter', files={'cli.py': wrong_help})])})
 
     def plan(self, req):
         seams = {s['id']: s for s in req['knot']['seams'] if s['kind'] == 'def'}

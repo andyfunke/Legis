@@ -467,15 +467,26 @@ def I5(ctx, claims, knot, base):
     return ctx.rubric
 
 
-def blank_copy(ctx, work):
-    """A copy of the scratch tree with every product module emptied, for the hollow check."""
-    import shutil
+def born_adapter(ctx, work, files, tomb, witness):
+    """Screen the model-written tests with born.py in patch mode: each must fail the base for the right reason,
+    pass the right answer and fail every decoy. Tombstone tests are written by code and are not screened here.
+    -> {test id: verdict}. A missing witness entry is a rejection."""
     import tempfile
-    copy_to = Path(tempfile.mkdtemp(prefix='isis-blank-'))
-    shutil.copytree(work, copy_to / 'w', ignore=shutil.ignore_patterns('.git', '__pycache__'))
-    for path in (copy_to / 'w').glob('*.py'):
-        path.write_text('')
-    return copy_to
+    import born
+    temp = Path(tempfile.mkdtemp(prefix='isis-born-'))
+    try:
+        tests = temp / 'tests'
+        tests.mkdir()
+        for path, text in files.items():
+            (tests / Path(path).name).write_text(text)
+        modules = sorted(p.name for p in Path(work).glob('*.py'))
+        feature = dict(name='isis-' + str(ctx.patch), mode='patch', tests=str(tests), source=[str(work)], modules=modules)
+        report = born.run(feature, dict(tests=witness or {}), 4)
+        return {m['test']: ('BORN_RED' if m['verdict'] == 'BORN_RED' else m['verdict'] if m['verdict'] != 'REJECT'
+                            else m.get('reason', 'REJECT')) for m in report['marks']}
+    finally:
+        import shutil
+        shutil.rmtree(temp, ignore_errors=True)
 
 
 def I6(ctx, pin, base, rubric, claims):
@@ -489,37 +500,28 @@ def I6(ctx, pin, base, rubric, claims):
                 dict(change_rows=rows))), 'cases')
             cases_node = dict(cases=reply['cases'][:12 * len(rows)])
             record(ctx, 'isis/cases', ctx.patch, cases_node)
-        files = {}
+        files, witness = {}, {}
         if rows:
-            files.update(valid(['files'], ctx.workers.tests(dict(
+            reply = valid(['files', 'witness'], ctx.workers.tests(dict(
                 cases=(cases_node or {}).get('cases', []), claims=claims, fixture_api=base.get('fixture_api', []))),
-                'tests')['files'])
+                'tests')
+            files.update(reply['files'])
+            witness = reply['witness']
         tomb = tombtests.write(rubric, work)
         for path, text in {**files, **tomb}.items():
             target = work / path
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(text)
         rows_now = (ctx.runner or run_tests)(work)
-        new = {i: s for i, s in rows_now.items() if i not in base['rows']}
-        for ident, status in new.items():
-            if status == 'green' and not ident.startswith('test_tombstone_'):
-                raise Refused(f'bad-test: {ident} is green at base')
-        for row in rubric.get('forbid', []):         # the name is in the base tree, so some facet must be red
-            if all(new.get(i) == 'green' for i in tomb_ids(row['id'])):
+        new = {i: st for i, st in rows_now.items() if i not in base['rows']}
+        for row in rubric.get('forbid', []):         # code-written tombstone tests: the name is in the base tree,
+            if all(new.get(i) == 'green' for i in tomb_ids(row['id'])):    # so some facet must be red
                 raise Refused(f"bad-test: no tombstone test of {row['name']} is red at base")
-        if ctx.born:
-            for ident, verdict in ctx.born(work, files, tomb).items():
+        if files:
+            screen = ctx.born or (lambda w, f, t: born_adapter(ctx, w, f, t, witness))
+            for ident, verdict in screen(work, files, tomb).items():
                 if verdict not in ('BORN_RED', 'BORN_GREEN'):
                     raise Refused(f'bad-test: {ident} is {verdict}')
-        if files and not ctx.born:
-            blank = blank_copy(ctx, work)
-            try:
-                hollow = (ctx.runner or run_tests)(blank / 'w')
-            finally:
-                ctx.host.release(blank)
-            for ident in new:
-                if ident.split('.')[0] in {Path(p).stem for p in files} and hollow.get(ident) == 'green':
-                    raise Refused(f'bad-test: {ident} is green with its modules blanked')
         ctx.frozen = {p: sha(t) for p, t in {**files, **tomb}.items()}
         ctx.tests = dict(files=files, tombstone=tomb, ids=sorted(new))
     finally:
