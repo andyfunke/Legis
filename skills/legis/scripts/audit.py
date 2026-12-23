@@ -793,7 +793,7 @@ def audit(o, ask=None, hashing=None):
     elif admitted:
         record['Approval Point'] = dict(value=admitted)
         cite['Approval Point'] += cite['First Divergence'][:1]
-    elif chosen and chosen['kind'] in ('gate failed', 'held'):
+    elif chosen and chosen['kind'] in ('gate failed', 'gate edited', 'held'):
         record['Approval Point'] = dict(value='none: stopped at ' + str(chosen['address'])
                                         + ', nothing admitted it')
         cite['Approval Point'] += cite['First Divergence'][:1]

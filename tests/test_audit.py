@@ -232,6 +232,7 @@ class CentralReport(unittest.TestCase):
         self.assertEqual(field(record, 'Class'), 'Evidence Defect')
         self.assertEqual(record['model_calls'], 0)
         self.assertEqual(record['recipient'], 'test author, not the code author')
+        self.assertNotIn('Approval Point', record['open'])
 
     def test_an_edit_claim_without_hashes_is_reported_not_verified(self):
         state = session(held=dict(reason='x'), accepted={'Build/card:b/06': {}},
