@@ -14,7 +14,8 @@ from pathlib import Path
 def export(package, session, out):
     session, out = Path(session), Path(out)
     state = json.loads((session/'CanaryBox.json').read_text())
-    path = Path(package)/'references/patrons/canary/scripts/canary.py'
+    patrons = Path(package)/'references/patrons'
+    path = (patrons if patrons.is_dir() else Path(package))/'canary/scripts/canary.py'
     scope = {'__file__': str(path), '__name__': 'canary_export'}
     exec(compile(path.read_bytes(), str(path), 'exec'), scope)
     out.mkdir(parents=True, exist_ok=True)
