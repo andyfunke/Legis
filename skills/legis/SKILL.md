@@ -5,7 +5,7 @@ description: Compile authorized construction and repair instructions into ordere
 
 # Legis · Patron of instruction order
 
-Invoke `legis.compile` at commission admission, on a changed authorized population and when an execution occurrence calls Healing. Read the [instruction book](references/Legis.json), [component register](references/components.md) and [calling convention](references/PROCEDURE.md).
+Invoke `legis.compile` at commission admission, on a changed authorized population and when an execution occurrence calls Healing. Read the [instruction book](references/Legis.json), [component register](references/components.md) and [calling convention](references/PROCEDURE.md). The [book of operators](references/book.md) marks each operator, input, output, link and grammar rule with its key; take one with `book.py cut`. Read it [by stage](references/by-stage.md) or [by Patron](references/by-patron.md).
 
 1. Bind the commission, authority revision, execution run and exact source occurrences. Obtain the complete card and crossing sets from Jacquard and the frozen port contract. Compare against the source independently of Horus's pending queue. Preserve multiplicity. Keep missing or disputed obligations open.
 2. Resolve each operator code to its named recipient and the approved procedure revision installed by Chiron. Bind the actual examiner and readers. Report any missing implementation to Horus with its address and release condition. Never silently substitute a worker.

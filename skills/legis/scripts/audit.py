@@ -326,6 +326,9 @@ def canary_status(event, report, canaries):
             if controls.get('valid') != 'pass' or controls.get('invalid') != 'fail':
                 return 'Non-Discriminating', 'its controls do not separate pass from fail'
             return ('Valid-Green' if c['result'] == 'pass' else 'Valid-Red'), 'controls separate'
+    for t in (report or {}).get('tombstones', []):
+        if t['verdict'] == 'recurred' and event['obligation'] == f"{t['feature']}/{t['test']}":
+            return 'Valid-Red', 'the tombstone of this defect recurred: ' + t['case']
     row = event.get('row')
     if row:
         if row['status'] == 'hollow':

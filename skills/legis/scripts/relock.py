@@ -1,0 +1,151 @@
+"""Rewrite the version locks after Legis or Horus changed. Reads committed bytes only.
+
+usage: relock.py horus HORUS_CLONE --legis LEGIS_CLONE
+       relock.py chiron CHIRON_CLONE --legis LEGIS_CLONE --horus HORUS_CLONE --package OLD_PACKAGE
+OLD_PACKAGE is what fetch.py wrote from the lock as it was. It is updated in place to the new lock, so
+it can be tested at once; give a scratch copy. Unchanged documents come from it.
+Each Patron is pinned at the clone's HEAD. `horus` rewrites Horus's pin-lock.json for Legis; commit
+that before `chiron`. `chiron` copies skills/horus from the Horus commit and rewrites the lock,
+the compendium index, the universe template and pantheon.json. A new script under
+skills/legis/scripts is added. Commit order: Legis, horus, chiron-constellation.
+"""
+import argparse
+import hashlib
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+REF = 'skills/chiron-constellation/references'
+SCRIPTS = 'skills/legis/scripts'
+
+
+def git(clone, *args):
+    return subprocess.run(['git', '-C', str(clone), *args], capture_output=True, check=True).stdout
+
+
+def head(clone):
+    return git(clone, 'rev-parse', 'HEAD').decode().strip()
+
+
+def facts(data):
+    return dict(sha256=hashlib.sha256(data).hexdigest(), bytes=len(data),
+                git_blob=hashlib.sha1(b'blob %d\0' % len(data) + data).hexdigest())
+
+
+def read(path):
+    return json.loads(Path(path).read_text(encoding='utf-8'))
+
+
+def write(path, value):
+    Path(path).write_bytes((json.dumps(value, indent=2) + '\n').encode())
+
+
+def scripts(clone, commit):
+    listed = git(clone, 'ls-tree', '--name-only', commit, SCRIPTS + '/').decode().split()
+    return [p for p in listed if p.endswith(('.py', '.mjs', '.json', '.md'))]
+
+
+def pin_horus(horus, legis):
+    path = Path(horus)/'skills/horus/pin-lock.json'
+    lock, commit = read(path), head(legis)
+    module = lock['skills']['legis']
+    module['commit'] = commit
+    for source in scripts(legis, commit):
+        name = source[len('skills/legis/'):]
+        module['files'].setdefault(name, dict(repo='Legis', source_path=source))
+    for item in module['files'].values():
+        item.update(facts(git(legis, 'show', f"{commit}:{item['source_path']}")), git_commit=commit)
+    write(path, lock)
+
+
+def pin_chiron(chiron, legis, horus):
+    chiron, ref = Path(chiron), Path(chiron)/REF
+    clones = dict(legis=legis, horus=horus)
+    commits = {name: head(clone) for name, clone in clones.items()}
+    for source in git(horus, 'ls-tree', '-r', '--name-only', commits['horus'],
+                      'skills/horus/').decode().split():
+        target = chiron/source
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(git(horus, 'show', f"{commits['horus']}:{source}"))
+
+    lock = read(ref/'constellation-lock.json')
+    index = read(ref/'compendium-index.json')
+    template = read(ref/'universe-template.json')
+    pantheon = read(chiron/'pantheon.json')
+    contents = {}
+    for name, clone in clones.items():
+        commit, module = commits[name], lock['skills'][name]
+        module['commit'] = index['modules'][name]['commit'] = commit
+        template['bindings'][name]['commit'] = pantheon['skills'][name]['commit'] = commit
+        if name == 'legis':
+            for source in scripts(clone, commit):
+                relative = source[len('skills/legis/'):]
+                module['files'].setdefault(relative, dict(
+                    path='references/patrons/legis/' + relative, repository_path=source))
+        for relative, item in module['files'].items():
+            data = git(clone, 'show', f"{commit}:{item['repository_path']}")
+            item.update(facts(data))
+            contents[item['sha256']] = data
+            target = Path(PACKAGE)/item['path']                # the scratch package follows the lock
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+            if item['path'] == template['bindings'][name]['entry']:
+                template['bindings'][name]['entry_sha256'] = item['sha256']
+            document = relative.endswith(('.md', '.json', '.tsv'))
+            table = index['modules'][name]['documents' if document else 'objects']
+            table[relative] = dict(path=item['path'], block=item['sha256'],
+                                   source=item['repository_path']) if document else dict(
+                sha256=item['sha256'], path=item['path'], source=item['repository_path'])
+
+    # The compendium is every document once, in lock order, exactly as dispatch.verify rebuilds it.
+    install = (ref/'INSTALL.md').read_text().split('```text\n')[1].split('```')[0]
+    body = bytearray(install.encode() + b'\n')
+    old, blocks = index['blocks'], {}
+    for name, module in lock['skills'].items():
+        for relative, item in module['files'].items():
+            sha = item['sha256']
+            if not relative.endswith(('.md', '.json', '.tsv')) or sha in blocks:
+                continue
+            data = contents.get(sha)
+            if data is None:                                  # unchanged module: from its clone
+                data = (Path(PACKAGE)/item['path']).read_bytes()
+            repo, commit = item.get('repo', module['repo']), item.get('commit', module['commit'])
+            body.extend((f"\n\n## {name} / {relative}\nSource: {repo}@{commit} "
+                         f"{item['repository_path']}\nSHA256: {sha}\n"
+                         "Exact literal begins:\n\n").encode())
+            blocks[sha] = dict(old.get(sha, {}), offset=len(body), length=len(data), sha256=sha,
+                               module=name, source=item['repository_path'])
+            body.extend(data)
+    index['blocks'] = blocks
+    index['compendium_sha256'] = template['compendium_sha256'] = hashlib.sha256(body).hexdigest()
+    write(ref/'constellation-lock.json', lock)
+    template['source_register_sha256'] = hashlib.sha256(
+        (ref/'constellation-lock.json').read_bytes()).hexdigest()
+    write(ref/'compendium-index.json', index)
+    write(ref/'universe-template.json', template)
+    write(chiron/'pantheon.json', pantheon)
+
+
+def main(argv=None):
+    global PACKAGE
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('which', choices=('horus', 'chiron'))
+    parser.add_argument('clone')
+    parser.add_argument('--legis', required=True)
+    parser.add_argument('--horus')
+    parser.add_argument('--package', help='a package materialized from the old lock (chiron)')
+    o = parser.parse_args(argv)
+    PACKAGE = o.package
+    if o.which == 'horus':
+        pin_horus(o.clone, o.legis)
+    else:
+        if not (o.horus and o.package):
+            raise SystemExit('chiron needs --horus and --package')
+        pin_chiron(o.clone, o.legis, o.horus)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -4,7 +4,7 @@ Plain code. A model is called only for a red, through the commands you give, and
 that failing test, its error and the code it touches. A green run calls nothing.
 
 usage: report.py PLAN.json --out DIR [--propose CMD] [--pick CMD] [--correct CMD]
-                 [--author NAME] [--jobs 4] [--cap 3] [--freeze]
+                 [--author NAME] [--jobs 4] [--cap 3] [--freeze] [--tombstones DIR]
 
 --freeze only records the hash of every test file in DIR/frozen.json; run it once the tests are
 written and before any code. Without that file the first report takes it and says so.
@@ -32,6 +32,11 @@ author. It reads {test, error, test_file, code, spec, keys} and prints {"contrad
 it cites one of the feature's keys, keeps every test, drops no assertion, adds no skip, leaves the
 other tests as they were and still fails with the module blanked.
 
+Tombstones (tombstone.py): every case is challenged before any healing and again at the end, and a
+case is opened for every red before the first patch. The run is green only if every armed case is
+clear. They are kept in --tombstones, else $CANARY_TOMBSTONES, else PLAN "tombstones", else
+DIR/tombstones. Give a later run of the same product the same folder; git ignores its contents.
+
 A test is green, red, hollow (passes with its module blanked) or not_run (missing, skipped or not
 loaded). Exit 0 only when every row is green, else 2.
 """
@@ -52,6 +57,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import run_suite                                                      # noqa: E402
 import spot_heal                                                      # noqa: E402
+import tombstone                                                      # noqa: E402
 
 SKIP = shutil.ignore_patterns('__pycache__', 'node_modules')
 TIMEOUT = 120
@@ -500,6 +506,80 @@ def raised(plan, seen, rows, changes, author):
     return list(found.values())
 
 
+def graves(plan, out, options, record):
+    """Canary's tombstone book, or None with the reason it cannot be used."""
+    where = tombstone.home(plan, out, getattr(options, 'tombstones', None))
+    try:
+        book = tombstone.Book(where)
+        book.cases()
+    except (LookupError, OSError, tombstone.Broken) as error:
+        record['graves'] = dict(home=str(where), error=str(error),
+                                kept=(where/'log.jsonl').exists())
+        return None
+    record['graves'] = dict(home=str(where), error=None, kept=True)
+    return book
+
+
+def lost_from(book, anchor):
+    """Whether cases an earlier run recorded are gone. Asked before this run writes anything."""
+    return bool(anchor and anchor['count']) and not (book and book.holds(anchor))
+
+
+def bury(book, plan, rows, record):
+    """Open a case for every red before the first patch touches anything."""
+    features = {f['name']: f for f in plan['features']}
+    for row in rows:
+        if row['status'] == 'red' and row['feature'] in features:
+            ident, why = book.born(features[row['feature']], row['test'], rows)
+            record['born'].append(dict(feature=row['feature'], test=row['test'], case=ident,
+                                       why=why))
+
+
+def settle_cases(book, record):
+    """After healing: keep what was tried, and drop a case whose test was itself wrong."""
+    for born in record['born']:
+        ident = born['case']
+        if not ident:
+            continue
+        fixed = [c for c in record['changes'] if c['taken']
+                 and (c['feature'], c['test']) == (born['feature'], born['test'])]
+        if fixed:
+            book.withdraw(ident, f"test corrected to {fixed[0]['spec_key']}: {fixed[0]['reason']}")
+            continue
+        rivals = [dict(patch=a['patch'], why=a.get('why', a['disposition'])[-200:])
+                  for h in record['heals']
+                  if (h['feature'], h['test']) == (born['feature'], born['test'])
+                  for turn in h['rounds'] for a in turn.get('attempts', [])
+                  if a['disposition'] != 'accepted']
+        if rivals:
+            book.note(ident, rivals=rivals)
+
+
+def unguarded(previous, rows, results):
+    """Red last time, green now, and no case: fixed where no one could freeze the fault."""
+    now = {(r['feature'], r['test']): r['status'] for r in rows}
+    known = {(r['feature'], r['test']) for r in results}
+    return [dict(feature=r['feature'], test=r['test']) for r in (previous or {}).get('rows', [])
+            if r['status'] == 'red' and r['test'] != 'wiring'
+            and now.get((r['feature'], r['test'])) == 'green'
+            and (r['feature'], r['test']) not in known]
+
+
+def grave_canaries(seen, last):
+    """A tombstone that recurred, collided or could not be shown clear is a Canary."""
+    now = {r['case']: r for r in last}
+    found = {}
+    for r in seen + last:
+        if r['state'] not in tombstone.ARMED or r['verdict'] == 'clear':
+            continue
+        found[r['case'], r['verdict']] = dict(
+            kind=r['verdict'], feature=r['feature'], test=r['test'], key=r['record'], by='canary',
+            step='tombstone challenge', error=r['why'], was=None,
+            now=None if r['verdict'] in ('blocked', 'unverified') else 'red',
+            cleared=now.get(r['case'], {}).get('verdict') == 'clear')
+    return list(found.values())
+
+
 def register(canaries, out):
     """Write each into Canary's registry: what was expected, and what was read, if anything."""
     path = HERE.parents[1]/'canary/scripts/canary.py'
@@ -540,8 +620,20 @@ def page(report):
                   '|---|---|---|---|---|---|---|']
         lines += [f"| {c['kind']} | {c['feature']} | {c['test']} | {c['key']} | {c['by']} | "
                   f"{c['step']} | {'yes' if c['cleared'] else 'no'} |" for c in report['canaries']]
+    if report.get('graves'):
+        lines += ['', '## Tombstones', '', 'Kept in ' + report['graves']['home']]
+        if report['graves']['error']:
+            lines += ['', 'NOT CHECKED: ' + report['graves']['error']]
+    if report.get('tombstones'):
+        lines += ['', '| Case | State | Exposed | Wrong effect absent | Right effect received | '
+                      'Verdict | Why |', '|---|---|---|---|---|---|---|']
+        lines += [f"| {t['case']} | {t['state']} | {t['exposed']} | {t['forbidden_absent']} | "
+                  f"{t['effect_received']} | {t['verdict']} | "
+                  + ' '.join((t['why'] or '; '.join(t['missing'])).split())[:160].replace('|', '/')
+                  + ' |' for t in report['tombstones']]
     for title, items in (('Test corrections', report['changes']),
-                         ('Heals', report['heals']), ('Advisories', report['advisories'])):
+                         ('Heals', report['heals']), ('Advisories', report['advisories']),
+                         ('Fixed with no tombstone', report.get('unguarded'))):
         if items:
             lines += ['', '## ' + title, '']
             lines += ['- ' + json.dumps({k: v for k, v in i.items() if k != 'rounds'}
@@ -554,11 +646,13 @@ def page(report):
 
 
 def report(plan, out, options):
-    record = dict(model_calls=0, heals=[], changes=[], edits=[])
+    record = dict(model_calls=0, heals=[], changes=[], edits=[], born=[])
     out = Path(out)
     if not getattr(options, 'rulings', None) and (out/'audits').is_dir():
         options.rulings = out/'audits'
+    previous = None
     if (out/'report.json').is_file():                    # an earlier pass stays on record
+        previous = json.loads((out/'report.json').read_text())
         history = out/'history'
         history.mkdir(exist_ok=True)
         (history/f"report-{len(list(history.glob('*.json'))) + 1:03d}.json").write_bytes(
@@ -569,6 +663,14 @@ def report(plan, out, options):
     plan = dict(plan, frozen=frozen)
     rows = run_all(plan, options.jobs)
     seen = list(rows)
+    out.mkdir(parents=True, exist_ok=True)
+    book = graves(plan, out, options, record)
+    anchor = (previous or {}).get('tombstone_log')
+    lost = lost_from(book, anchor)
+    before = []
+    if book:
+        before = book.challenge(plan, rows)              # a recurrence is seen before it is healed
+        bury(book, plan, rows, record)
     if options.propose and any(r['status'] == 'red' for r in rows):
         touched = mend(plan, rows, options, record)
         if touched:
@@ -584,7 +686,25 @@ def report(plan, out, options):
     result = dict(rows=rows, summary=summary, green=bool(rows) and summary['green'] == len(rows)
                   and not summary.get('unmarked'),
                   advisories=plan.get('advisories', []), **record)
-    result['canaries'] = raised(plan, seen, rows, record['changes'], options.author)
+    graves_now = result['graves']
+    after = []
+    if book:
+        settle_cases(book, record)
+        after = book.challenge(plan, rows)
+        result['tombstone_log'] = book.anchor()
+    if anchor and (lost or not book):
+        result['tombstone_log'] = anchor                 # keep asking for what was there
+    result['tombstones'] = after
+    result['unguarded'] = unguarded(previous, rows, after)
+    result['canaries'] = raised(plan, seen, rows, record['changes'], options.author) \
+        + grave_canaries(before, after)
+    if lost:
+        result['canaries'].append(dict(
+            kind='lost', feature='ROOT', test='tombstones', key=str(anchor['head']), by='unrecorded',
+            step='central report', error='cases recorded by an earlier run are gone from '
+            + graves_now['home'], was=None, now=None, cleared=False))
+    if lost or (graves_now['error'] and graves_now['kept']) or tombstone.not_clear(after):
+        result['green'] = False
     result['canary_registry'] = register(result['canaries'], out)
     result['frozen'] = 'taken by this run' if taken_now else 'frozen.json'
     result['audits'] = [json.loads(p.read_text()) for p in sorted((out/'audits').glob('*.json'))]
@@ -599,7 +719,7 @@ def main(argv=None):
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('plan')
     parser.add_argument('--out', required=True)
-    for name in ('--propose', '--pick', '--correct', '--rulings'):
+    for name in ('--propose', '--pick', '--correct', '--rulings', '--tombstones'):
         parser.add_argument(name)
     parser.add_argument('--author', default='code author')
     parser.add_argument('--jobs', type=int, default=4)
@@ -611,7 +731,12 @@ def main(argv=None):
         print(json.dumps(dict(frozen=len(freeze(plan, options.out)))))
         return 0
     result = report(plan, options.out, options)
+    graves_ = result['tombstones']
     print(json.dumps(dict(result['summary'], canaries=len(result['canaries']),
+                          tombstones_clear=sum(t['verdict'] == 'clear' and t['state'] == 'armed'
+                                               for t in graves_),
+                          tombstones_not_clear=len(tombstone.not_clear(graves_)),
+                          tombstones_pending=sum(t['state'] == 'pending' for t in graves_),
                           model_calls=result['model_calls'],
                           report=str(Path(options.out)/'report.md'))))
     return 0 if result['green'] else 2

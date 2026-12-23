@@ -15,11 +15,14 @@ package; TypeScript work needs `TYPESCRIPT`, the installed `typescript` package.
 | `spot_heal.py` | One-function repair loop | `spot_heal.py ROOT --failing CMD ...` | source, tests | patched file, record | `horus.flash` |
 | `born.py` | Runs each test on a stand-in, a right answer and a wrong answer; accepts it only if it can fail and can pass; hashes the marks | `born.py FEATURE.json --out DIR`, `born.py screen PLAN.json --out DIR`, `born.py verify FEATURE.json REPORT` | tests, witness files, source | `born-NAME.json` (one mark per test) | `horus.born`, after each test writer |
 | `report.py` | Runs every feature's tests, the wiring checks and the root suite; one report; heals only reds | `report.py PLAN.json --out DIR [--freeze] [--propose CMD] [--correct CMD]` | plan, tests, source | `report.json`, `report.md`, healed source | after the last code write, and any time |
+| `tombstone.py` | Canary's sentinels for fixed defects: open, challenge, rebind, retire | `tombstone.py born\|check\|list\|rebind\|retire ... --home DIR` | plan, failing test | `DIR/log.jsonl`, `DIR/ast`, `DIR/trees` | `report.py` on every run; a repair run by hand |
+| `relock.py` | Rewrite the version locks after Legis or Horus changed | `relock.py horus\|chiron CLONE --legis L [--horus H --package P]` | committed clones | lock files | a change to Legis or Horus |
 | `contracts_gen.py` | Writes the Shared types and Typed ports tables as Python and TypeScript contracts | `contracts_gen.py SPEC.md OUTDIR` | spec | `OUTDIR/contracts/` | before the first code dispatch |
 | `audit.py` | Ariadne's audit: witnesses, settled fields, at most one read-only worker, one ruling | `audit.py --out DIR --session DIR [--report report.json] [--ask CMD]` | stopped session, report | `audits/*.json`, a block in `report.md` | a stall, a red left after spot heal, an edited gate, or the owner asking |
 | `ts_nodes.mjs` | TypeScript parser half | used by the two above | `.ts` | outline, blank | |
 | `work_queue.py` | Queue between a run and its workers | `work_queue.py Q list`, `finish ID:TOKENS` | requests | replies | the host |
 | `export.py` | Ledger and Canary matrix | `export.py PACKAGE SESSION OUT` | session folder | JSON | after a run |
+| `book.py` | Keyed book of operators, ports and edges; checks it; walks an output back to its pieces | `book.py build NODES STORE NS`, `mark STORE FILE`, `views BOOK VIEWS DIR`, `check-views BOOK VIEWS DIR`, `cut FILE KEY`, `check STORE`, `entry STORE NAME`, `parse STORE TEXT`, `walk STORE REF` | nodes | book, faults, gaps | when the book changes, and to trace a value |
 | `legis.py` | Compile the instruction order | `legis.py MANIFEST` | manifest | positions | Horus |
 
 Kept in Horus because it is the dispatcher itself: `legis_host.py`. Kept in Chiron:
