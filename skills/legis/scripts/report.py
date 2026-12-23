@@ -16,8 +16,10 @@ otherwise it reads "unrecorded". With the Canary Patron beside Legis, each is al
 DIR/canary.sqlite as an expected read that did not match or did not happen.
 
 PLAN.json: {"features": [{"name": NAME, "tests": DIR, "source": [DIR, ...],
-            "modules": ["pkg/x.py"], "after": [NAME], "spec": SLICE_FILE, "keys": [KEY], "workspace": DIR}],
+            "modules": ["pkg/x.py"], "after": [NAME], "spec": SLICE_FILE, "keys": [KEY], "workspace": DIR, "born": BORN_REPORT_JSON}],
             "edges": [[FROM, TO]], "advisories": [...]}
+"born" is optional: the report born.py wrote for the feature. A test without an accepted mark is
+'unmarked', raises a Canary and keeps the report from being green.
 The root suite is a feature too (name it ROOT). `source` is overlaid in order, the feature's own
 folder last. Each edge is checked by importing both ends' modules together.
 "workspace" is optional: its contents are laid in the temporary root beside source/ (src/ for
@@ -207,6 +209,23 @@ def wiring(edge, features):
             if code:
                 return dict(row, status='red', error=(out + err).strip()[-600:])
     return row
+
+
+def attach_born(plan, rows):
+    """Each row of a feature whose plan names a born report says what its mark is. A test with no
+    accepted mark is 'unmarked': the report cannot be green with one. Features without a "born"
+    key are untouched. No test is run here."""
+    marks = {}
+    for feature in plan['features']:
+        if feature.get('born'):
+            found = json.loads(Path(feature['born']).read_text())
+            marks[feature['name']] = {m['test']: m for m in found['marks']}
+    for row in rows:
+        if row['feature'] in marks and row['test'] != 'wiring':
+            mark = marks[row['feature']].get(row['test'])
+            row['born'] = mark['verdict'] if mark and mark['verdict'] in (
+                'BORN_RED', 'BORN_GREEN') else 'unmarked'
+    return rows
 
 
 def run_all(plan, jobs, only=None):
@@ -456,6 +475,11 @@ def raised(plan, seen, rows, changes, author):
     """The Canaries: reds, tests missing from the run, and changed frozen test files."""
     now = {(r['feature'], r['test']): r for r in rows}
     found = {}
+    for row in rows:
+        if row.get('born') == 'unmarked':
+            found[('unmarked', row['feature'], row['test'])] = dict(
+                kind='unmarked', feature=row['feature'], test=row['test'], key=row['key'],
+                by=author, step='central report', error='no accepted born mark', cleared=False)
     for row in seen + rows:
         if row['status'] in ('red', 'not_run'):
             kind = 'red' if row['status'] == 'red' else 'missing'
@@ -568,7 +592,7 @@ def register(canaries, out):
     for c in canaries:
         consumer = f"{c['kind']}/{c['feature']}/{c['test']}"
         expected = (c.get('was') or 'green').encode()
-        actual = None if c['kind'] == 'missing' or c.get('now', '') is None else (
+        actual = None if c['kind'] in ('missing', 'unmarked') or c.get('now', '') is None else (
             c.get('now') or 'red').encode()
         registry.declare(consumer, 'frozen-test', site='report')
         with registry.transaction() as db:
@@ -654,9 +678,13 @@ def report(plan, out, options):
             rerun = {(r['feature'], r['test']) for r in again}
             rows = [r for r in rows if (r['feature'], r['test']) not in rerun] + again
             rows = run_all(plan, options.jobs)          # everything once at the end
+    attach_born(plan, rows)
     summary = {s: sum(r['status'] == s for r in rows)
                for s in ('green', 'red', 'hollow', 'not_run')}
-    result = dict(rows=rows, summary=summary, green=bool(rows) and summary['green'] == len(rows),
+    if any('born' in r for r in rows):
+        summary['unmarked'] = sum(r.get('born') == 'unmarked' for r in rows)
+    result = dict(rows=rows, summary=summary, green=bool(rows) and summary['green'] == len(rows)
+                  and not summary.get('unmarked'),
                   advisories=plan.get('advisories', []), **record)
     graves_now = result['graves']
     after = []
