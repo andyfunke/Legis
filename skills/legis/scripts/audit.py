@@ -927,13 +927,14 @@ def unrun_check(claim, rows, address):
 
 def unbuilt(nodes, card, sliced):
     """Whether code can see that a duty keyed to this card was never built: the card has a
-    keyed specification slice and recorded steps, and none of them outside test design carries
+    keyed specification slice, its code was judged, and no step outside test design carries
     a file that test design did not."""
     mine = [n for n in nodes.values() if str(n.get('scope', '')).partition(':')[2] == card]
-    tests = {p for n in mine if '/Testgen/' in n['step'] for p in (n.get('paths') or {}).values()}
-    return bool(sliced and mine) and not any(
-        p not in tests for n in mine if '/Testgen/' not in n['step']
-        for p in (n.get('paths') or {}).values())
+    design = [n for n in mine if '/Testgen/' in n['step']]
+    build = [n for n in mine if '/Testgen/' not in n['step']]
+    tests = {p for n in design for p in (n.get('paths') or {}).values()}
+    return bool(sliced) and any(n.get('op') == 'megistus.code' for n in build) \
+        and not any(p not in tests for n in build for p in (n.get('paths') or {}).values())
 
 
 def missing(record, field):

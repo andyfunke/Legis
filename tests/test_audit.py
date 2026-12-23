@@ -3,6 +3,7 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[1]/'skills/legis/scripts'
@@ -233,13 +234,26 @@ class CentralReport(unittest.TestCase):
         self.assertEqual(field(record, 'Class'), 'Spec Hole (Undisclosed)')
 
     def test_never_built_needs_code_to_see_that_nothing_was_written(self):
-        design = dict(step='e1/Testgen/card:a/03#1', scope='card:a', paths={'k': 'test.py'})
-        planned = dict(step='e1/Build/card:a/05#1', scope='card:a', paths={'k': 'test.py'})
-        written = dict(step='e1/Build/card:a/06#1', scope='card:a', paths={'m': 'a.py'})
-        self.assertTrue(audit.unbuilt({1: design, 2: planned}, 'a', 'R1 a'))
-        self.assertFalse(audit.unbuilt({1: design, 2: planned, 3: written}, 'a', 'R1 a'))
-        self.assertFalse(audit.unbuilt({1: design}, 'a', None))        # no key for the duty
-        self.assertFalse(audit.unbuilt({}, 'a', 'R1 a'))               # nothing recorded
+        def node(job, at, op, **paths):
+            return dict(step=f'e1/{job}/card:a/{at}#1', scope='card:a', op=op, paths=paths)
+        design = node('Testgen', '03', 'megistus.plan', k='test.py')
+        judged = node('Build', '09', 'megistus.code', k='test.py')
+        written = node('Build', '06', 'megistus.lower_code', m='a.py')
+        self.assertTrue(audit.unbuilt({1: design, 2: judged}, 'a', 'R1 a'))
+        self.assertFalse(audit.unbuilt({1: design, 2: judged, 3: written}, 'a', 'R1 a'))
+        self.assertFalse(audit.unbuilt({1: design, 2: judged}, 'a', None))   # no keyed duty
+        self.assertFalse(audit.unbuilt({1: design}, 'a', 'R1 a'))            # never reached code
+
+    def test_a_never_built_that_code_confirms_opens_the_repair(self):
+        nodes = dict(s=dict(step='e1/Spec#0', op='spec'),
+                     n={'step': f'e1/{LANE}/09#1', 'scope': 'card:a', 'op': 'megistus.code',
+                        'from': [dict(node='s')]})
+        state = session(held=dict(reason='x', reconcile=False))
+        state['deferred'][LANE]['address'] = LANE + '/09'
+        answer = dict(value='Never-Built', rival='Regression', witnesses=['W1'])
+        with mock.patch.object(audit, 'keyed_slice', return_value=('R1 a does x.', None)):
+            record = run(Calls(**{'class': answer}), state=state, nodes=nodes)
+        self.assertEqual((record['Class'].get('advisory'), record['repair_allowed']), (None, True))
 
     def test_a_never_built_that_code_cannot_see_stays_locked(self):
         answer = dict(value='Never-Built', rival='Regression', witnesses=['W1'])
