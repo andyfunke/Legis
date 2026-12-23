@@ -7,13 +7,15 @@ through keys.py. Lines may be stored or sent joined together; each still checks 
 
 usage: book.py build NODES.json STORE NAMESPACE   write STORE/book.txt, index.json, objects/
        book.py check STORE                        recompute every hash, follow every reference
-       book.py entry STORE NAME                   one operator, its ports and its edges
+       book.py entry STORE NAME                   an operator or a rule with steps, with ports and edges
        book.py walk STORE KEY@REVISION            follow "transform" nodes back to "piece" nodes
 
 Node kinds read here: op; in and out (with "op", and "outside" naming a party when the value
 comes from or goes to something that is not an operator); edge ("from", "to", "recipient",
 written as "@kind name" in NODES.json and replaced by that node's reference); transform ("in"
-and "out", lists of references).
+and "out", lists of references); rule with "subject" and "token" (a word or mark written
+after the subject; "op" names its operator, or is null when nothing defines it). A rule
+with subject "*" repeats the steps written before it, at most "max_rounds" times.
 """
 import json
 import re
@@ -95,14 +97,17 @@ def check(directory, hashing=None):
 
 
 def entry(directory, name):
-    """The lines for one operator: itself, its ports, and each edge touching them."""
+    """The lines for one operator: itself, its ports, and each edge touching them. For a rule
+    that names steps: the rule, then those lines for each step."""
     _, nodes, texts = load(directory)
-    ports = [r for r, n in nodes.items() if n['kind'] in ('in', 'out') and n['op'] == name]
-    chosen = [r for r, n in nodes.items() if n['kind'] == 'op' and n['name'] == name]
-    if not chosen:
-        raise LookupError('no operator ' + name)
-    chosen += ports + [r for r, n in nodes.items()
-                       if n['kind'] == 'edge' and {n['from'], n['to']} & set(ports)]
+    chosen = [r for r, n in nodes.items() if n['kind'] == 'rule' and n['name'] == name and 'steps' in n]
+    for op_name in (nodes[chosen[0]]['steps'] if chosen else [name]):
+        ports = [r for r, n in nodes.items() if n['kind'] in ('in', 'out') and n['op'] == op_name]
+        ops = [r for r, n in nodes.items() if n['kind'] == 'op' and n['name'] == op_name]
+        if not ops:
+            raise LookupError('no operator ' + op_name)
+        chosen += ops + ports + [r for r, n in nodes.items() if n['kind'] == 'edge'
+                                 and {n['from'], n['to']} & set(ports) and r not in chosen]
     return ''.join(f'{r}\t{texts[r]}\n' for r in chosen)
 
 
@@ -142,6 +147,40 @@ def walk(directory, reference, hashing=None):
     return steps, breaks
 
 
+def parse(directory, text):
+    """{steps, repeat, undefined} for one short call, read only from the book's rules."""
+    rules = [n for n in load(directory)[1].values() if n['kind'] == 'rule' and 'token' in n]
+    words = ' '.join(text.split())
+    subjects = [r['subject'] for r in rules
+                if words == r['subject'] or words.startswith(r['subject'] + ' ')]
+    if not subjects:
+        raise LookupError('no rule names the subject of: ' + text)
+    subject = max(subjects, key=len)
+    known = {r['token']: r for r in rules if r['subject'] in (subject, '*')}
+    marks = sorted((t for t in known if not t.isalpha() or len(t) == 1), key=len, reverse=True)
+    pattern = '|'.join(map(re.escape, marks))
+    tokens = []
+    for chunk in words[len(subject):].split():
+        if pattern and re.fullmatch(f'(?:{pattern})+', chunk):
+            tokens += re.findall(pattern, chunk)
+        else:
+            tokens.append(chunk)
+    out = dict(subject=subject, steps=[], repeat=None, undefined=[])
+    for item in tokens:
+        rule = known.get(item)
+        if rule is None:
+            out['undefined'].append(item)
+        elif rule['subject'] == '*':
+            if not out['steps'] or item != tokens[-1]:
+                raise ValueError(item + ' closes the steps before it and comes last')
+            out['repeat'] = dict(over=list(out['steps']), max_rounds=rule['max_rounds'])
+        else:
+            out['steps'].append(rule['op'] or 'UNDEFINED:' + item)
+            if not rule['op']:
+                out['undefined'].append(item)
+    return out
+
+
 if __name__ == '__main__':
     command, *args = sys.argv[1:] or ['']
     if command == 'build' and len(args) == 3:
@@ -153,6 +192,8 @@ if __name__ == '__main__':
         sys.exit(1 if faults else 0)
     elif command == 'entry' and len(args) == 2:
         sys.stdout.write(entry(*args))
+    elif command == 'parse' and len(args) == 2:
+        print(json.dumps(parse(*args), indent=1))
     elif command == 'walk' and len(args) == 2:
         steps, breaks = walk(*args)
         print(json.dumps(dict(steps=steps, breaks=breaks), indent=1))

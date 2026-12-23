@@ -1,4 +1,5 @@
 import json
+import json
 import os
 import sys
 import tempfile
@@ -43,6 +44,26 @@ class Book(unittest.TestCase):
     def test_an_unknown_reference_is_refused(self):
         with self.assertRaises(LookupError):
             Store(self.root).get('demo:' + '0' * 20 + '@' + '0' * 64)
+
+    def test_a_short_call_reads_into_steps_and_a_repeat(self):
+        rules = [dict(kind='rule', name='a ^', subject='a', token='^', op='a.up'),
+                 dict(kind='rule', name='a v', subject='a', token='v', op='a.down'),
+                 dict(kind='rule', name='a look', subject='a', token='look', op=None),
+                 dict(kind='rule', name='again', subject='*', token='><', max_rounds=4)]
+        book.build(rules, self.root/'grammar', 'demo')
+        read = book.parse(self.root/'grammar', 'a ^v><')
+        self.assertEqual(read['steps'], ['a.up', 'a.down'])
+        self.assertEqual(read['repeat'], dict(over=['a.up', 'a.down'], max_rounds=4))
+        self.assertEqual(book.parse(self.root/'grammar', 'a look v')['undefined'], ['look'])
+        with self.assertRaises(ValueError):
+            book.parse(self.root/'grammar', 'a >< ^')
+
+    def test_the_entry_of_a_rule_with_steps_carries_each_step(self):
+        nodes = [dict(kind='op', name='a.up'), dict(kind='op', name='a.down'),
+                 dict(kind='rule', name='both', steps=['a.up', 'a.down'])]
+        book.build(nodes, self.root/'steps', 'demo')
+        lines = book.entry(self.root/'steps', 'both').splitlines()
+        self.assertEqual([json.loads(l.split('\t', 1)[1])['name'] for l in lines], ['both', 'a.up', 'a.down'])
 
     def test_walk_reaches_the_piece_and_names_a_break(self):
         store = Store(self.root)
