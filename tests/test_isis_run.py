@@ -411,6 +411,80 @@ class Example(Base):
         self.assertEqual(caught.exception.record['cause'], 'heal-exhausted')
 
 
+
+class RemoveWorkers(Workers):
+    """Example C: remove `archive`. The readers of cli.archive go in one atomic station; store.archive after."""
+    NAMED = ['test_tasks.Tasks.test_archive_drops_done', 'test_tasks.Tasks.test_archive_command_is_registered']
+
+    def pick(self, req):
+        return dict(moves=[dict(kind='remove', targets=['store.archive', 'cli.archive'])])
+
+    def rubric(self, req):
+        ids = [s['id'] for s in req['seams']]
+        return dict(rubric=dict(change=[dict(id='C1', text='remove the archive command and its store function',
+                                             seams=ids, changed_tests=self.NAMED, removal=True)],
+                                keep=[dict(id='K1', text='compact still drops done tasks', tests=req['base_green'],
+                                           seams=[])],
+                                forbid=[dict(id='F1', name='archive', **{'except': []})]), readings=[])
+
+    def plan(self, req):
+        by = {(s['file'], s['span'][0], s['kind']): s['id'] for s in req['knot']['seams']}
+        at = lambda f, n: [i for (ff, nn, k), i in by.items() if ff == f and nn == n]
+        def seams(*places):
+            return sorted({i for f, n in places for i in at(f, n)})
+        zone = lambda f, a, b: dict(file=f, start=a, end=b)
+        group = seams(('cli.py', 23), ('cli.py', 24), ('cli.py', 27), ('cli.py', 28), ('README.md', 3),
+                      ('tasks.cfg', 1), ('tests/test_tasks.py', 28), ('tests/test_tasks.py', 31),
+                      ('tests/test_tasks.py', 32))
+        moves = [
+            dict(id='M1', kind='rewire', targets=['store.compact'], seams=seams(('store.py', 26)),
+                 zone=zone('store.py', 26, 26), inline_lines=1),
+            dict(id='M2', kind='remove', targets=['cli.archive'], seams=group, zone=None, zones=[
+                zone('cli.py', 23, 26) | dict(delete=True), zone('cli.py', 27, 27), zone('cli.py', 28, 28),
+                zone('README.md', 3, 3), zone('tasks.cfg', 1, 1) | dict(delete=True),
+                zone('tests/test_tasks.py', 28, 33) | dict(delete=True)]),
+            dict(id='M3', kind='remove', targets=['store.archive'], seams=seams(('store.py', 21)),
+                 zone=zone('store.py', 21, 24) | dict(delete=True))]
+        return dict(moves=moves, pairs=[group])
+
+    def cut(self, req):
+        return dict(parts={'M1': ['    return [t for t in tasks if not t.done]'],
+                           'M2:1': ['COMMANDS = {"add": add, "list": list_tasks, "done": done}'],
+                           'M2:2': ['HELP = "commands: add, list, done"'],
+                           'M2:3': ['Commands: add, list, done.']})
+
+
+class Remove(Base):
+    def test_t12_c_removes_archive_and_tombstones_every_removal_seam(self):
+        self.workers = RemoveWorkers()
+        self.request = 'Remove the archive command and the archive function'
+        ctx = self.ctx()
+        result = self.deliver(ctx)
+        counts = result['counts']
+        self.assertEqual((counts['red'], counts['not_run']), (0, 0))
+        self.assertEqual(counts['changed_tests'], 2)                # the two archive tests the row names
+        self.assertEqual(ctx.report['green'], 12 - 2 + 4)
+        remote = Path(self.temp.name) / 'remote.git'
+        self.assertEqual(S.git(remote, 'log', '--format=%s', ctx.branch).split('\n'),
+                         ['Station ST3', 'Station ST2', 'Station ST1', 'base'])
+        for name in ('cli.py', 'store.py', 'README.md'):
+            self.assertNotIn('archive', S.git(remote, 'show', f'{ctx.branch}:{name}'))
+        moves = {m['id']: m for m in ctx.knot['moves']}
+        removed = [s for s in ctx.knot['seams'] if moves[s['move']]['kind'] == 'remove']
+        self.assertTrue(removed and all(s['status'] == K.TOMBSTONED and s['tombstone']['test_id'] for s in removed))
+        self.assertEqual(len(K.tombstone_records(ctx.knot)), len(removed))
+
+    def test_t12_c_holds_open_seam_when_no_forbid_row_names_the_word(self):
+        self.workers = RemoveWorkers()
+        real = self.workers.rubric
+        self.workers.rubric = lambda req: (lambda r: (r['rubric'].update(forbid=[]), r)[1])(real(req))
+        self.request = 'Remove the archive command and the archive function'
+        ctx = self.ctx()
+        with self.assertRaises(isis.Held) as caught:
+            self.deliver(ctx)
+        self.assertEqual(caught.exception.record['cause'], 'open-seam')
+
+
 class RailTable(unittest.TestCase):
     def test_t7_the_rail_table_is_closed(self):
         ids = [s['id'] for s in isis.STEPS]

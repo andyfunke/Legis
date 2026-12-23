@@ -502,8 +502,11 @@ def I6(ctx, pin, base, rubric, claims):
         rows_now = (ctx.runner or run_tests)(work)
         new = {i: s for i, s in rows_now.items() if i not in base['rows']}
         for ident, status in new.items():
-            if status == 'green':
+            if status == 'green' and not ident.startswith('test_tombstone_'):
                 raise Refused(f'bad-test: {ident} is green at base')
+        for row in rubric.get('forbid', []):         # the name is in the base tree, so some facet must be red
+            if all(new.get(i) == 'green' for i in tomb_ids(row['id'])):
+                raise Refused(f"bad-test: no tombstone test of {row['name']} is red at base")
         if ctx.born:
             for ident, verdict in ctx.born(work, files, tomb).items():
                 if verdict not in ('BORN_RED', 'BORN_GREEN'):
@@ -547,6 +550,16 @@ def I7(ctx, rubric, knot, claims, tests):
         raise Stop('pillar', problems[0])
     if problems:
         raise Refused('bad-plan: ' + '; '.join(problems))
+    pairs = reply.get('pairs') or []                 # seams that must agree: one atomic station (checked here)
+    known_seams = {x['id'] for x in knot['seams']}
+    for number, group in enumerate(pairs, 1):
+        if not set(group) <= known_seams:
+            raise Refused(f'bad-plan: pair {group} names an unknown seam')
+    knot = copy.deepcopy(knot)
+    for number, group in enumerate(pairs, 1):
+        for seam in knot['seams']:
+            if seam['id'] in group:
+                seam['pair'] = f'P{number}'
     stations = order.stations(moves, knot)
     if not stations:
         raise Stop('bad-plan', 'no stations')
@@ -599,23 +612,30 @@ def I8(ctx, scope, claims, only=None):
     if only:
         owned = {m['id'] for m in moves if any(s in (only if isinstance(only, list) else []) for s in m['seams'])}
         moves = [m for m in moves if m['id'] in owned] or moves
-    zoned = [m for m in moves if m.get('zone')]
     receipts = []
     options = []
-    for move in zoned:
-        reply = valid(['parts'], retry(ctx, 'refused:I8', 'heal-exhausted', lambda m=move: ctx.workers.cut(dict(
-            station=scope, zone_text=zone_text(ctx, m), rubric_rows=ctx.rubric.get('change', []), claims=claims))),
-            'cut')
-        parts = reply['parts'].get(move['id']) or next(iter(reply['parts'].values()), [])
-        options.append((move, parts[:ALTERNATIVES_PER_ZONE]))
+    asked = None
+    for move in moves:
+        for n, zone in enumerate(move_zones(move)):
+            key = move['id'] if len(move_zones(move)) == 1 else f"{move['id']}:{n}"
+            if zone.get('delete'):
+                options.append(((move, zone), ['']))
+                continue
+            if asked is None:
+                asked = valid(['parts'], retry(ctx, 'refused:I8', 'heal-exhausted', lambda: ctx.workers.cut(dict(
+                    station=scope, zone_text={f"{m['id']}:{i}" if len(move_zones(m)) > 1 else m['id']:
+                                              zone_text(ctx, z) for m in moves for i, z in enumerate(move_zones(m))},
+                    rubric_rows=ctx.rubric.get('change', []), claims=claims))), 'cut')
+            parts = asked['parts'].get(key) or next(iter(asked['parts'].values()), [])
+            options.append(((move, zone), parts[:ALTERNATIVES_PER_ZONE]))
     combos = [[]]
-    for move, parts in options:
-        combos = [c + [(move, p)] for c in combos for p in parts or ['']]
+    for target, parts in options:
+        combos = [c + [(target, p)] for c in combos for p in parts or ['']]
     for number, combo in enumerate(combos[:CANDIDATE_BUDGET], 1):
         reset(ctx)
         applied = []
-        for move, text in sorted(combo, key=lambda c: -c[0]['zone']['start']):
-            applied.append((move, apply_zone(ctx.scratch, move['zone'], text)))
+        for (move, zone), text in sorted(combo, key=lambda c: (c[0][1]['file'], -c[0][1]['start'])):
+            applied.append((dict(move, zone=zone), apply_zone(ctx.scratch, zone, text)))
         rows = (ctx.runner or run_tests)(ctx.scratch)
         bad = sorted(i for i, s in rows.items() if s != 'green' and i in station_tests(ctx, scope))
         receipts.append(dict(candidate=number, red=bad))
@@ -643,10 +663,14 @@ def station_tests(ctx, scope):
     return (base_green - named) | due_tests(ctx, scope)
 
 
-def zone_text(ctx, move):
-    path = ctx.scratch / move['zone']['file']
+def move_zones(move):
+    return move.get('zones') or ([move['zone']] if move.get('zone') else [])
+
+
+def zone_text(ctx, zone):
+    path = ctx.scratch / zone['file']
     lines = path.read_text().splitlines() if path.is_file() else []
-    return '\n'.join(lines[move['zone']['start'] - 1:move['zone']['end']])
+    return '\n'.join(lines[zone['start'] - 1:zone['end']])
 
 
 def I9(ctx, scope, cand):
@@ -679,8 +703,10 @@ def tombstone_stub(ctx, knot, matrix, seam):
     The matrix is clean, so the old name is absent where the seam was; the tombstone tests prove it for the
     whole tree when they run (I11). Code only. Needs a FORBID row for the name, else the seam stays TIED and
     `knot.close` holds with open-seam."""
-    name = (seam.get('symbol') or '').split('.')[-1]
-    row = next((r for r in ctx.rubric.get('forbid', []) if r['name'] == name), None)
+    move = next((m for m in knot['moves'] if m['id'] == seam.get('move')), {'targets': []})
+    names = [t.split('.')[-1] for t in move['targets']] + [(seam.get('symbol') or '').split('.')[-1]]
+    row = next((r for r in ctx.rubric.get('forbid', []) if r['name'] in names), None)
+    name = row['name'] if row else names[0]
     if row is None or not matrix['clean']:
         raise Stop('open-seam', f'no FORBID row for {name}')
     old = ctx.host.put('tombstone', dict(file=seam['file'], span=seam['span'], before=seam.get('before')))
@@ -734,10 +760,10 @@ def commit_station(ctx, scope):
     shifted = copy.deepcopy(ctx.knot['moves'])
     for move, delta in getattr(ctx, 'applied', []):
         for other in shifted:
-            zone = other.get('zone')
-            if zone and zone['file'] == move['zone']['file'] and zone['start'] > move['zone']['end']:
-                zone['start'] += delta
-                zone['end'] += delta
+            for zone in move_zones(other):
+                if zone['file'] == move['zone']['file'] and zone['start'] > move['zone']['end']:
+                    zone['start'] += delta
+                    zone['end'] += delta
     if getattr(ctx, 'applied', None):
         set_knot(ctx, K.extend_moves(ctx.knot, shifted, ctx.knot['stations']))
     ctx.applied = []

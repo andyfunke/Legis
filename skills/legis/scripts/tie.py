@@ -25,6 +25,8 @@ def readers(scratch, name, skip=()):
     found = []
     for path in isis_find.files(scratch):
         file = isis_find.rel(scratch, path)
+        if path.name.startswith("test_tombstone_"):      # the tombstone tests name the removed word on purpose
+            continue
         text = path.read_text()
         if path.suffix == ".py":
             try:

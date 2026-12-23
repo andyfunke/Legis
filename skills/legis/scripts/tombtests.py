@@ -46,7 +46,11 @@ class Gone{row}(unittest.TestCase):
     def test_3_no_string_or_config_mention(self):
         for path in sorted(ROOT.rglob("*")):
             parts = path.relative_to(ROOT).parts
-            if not path.is_file() or "tests" in parts or "__pycache__" in parts:
+            if not path.is_file() or "tests" in parts or "__pycache__" in parts or any(x.startswith(".") for x in parts):
+                continue
+            try:
+                path.read_text()
+            except UnicodeDecodeError:
                 continue
             for number, row in enumerate(path.read_text().splitlines(), 1):
                 if path.suffix == ".py":

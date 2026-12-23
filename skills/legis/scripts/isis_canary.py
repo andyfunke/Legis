@@ -23,10 +23,10 @@ def roster(knot, scope=None, rubric=None):
         if move is None or seam.get("symbol") is None:
             continue
         name = seam["symbol"].split(".")[-1]
-        if move["kind"] == "remove":
+        if move["kind"] in ("remove", "rewire"):             # a rewired line is gone like a removed one
             placements.append(dict(seam=seam["id"], file=seam["file"], name=name, expect="absent",
-                                   unknown=bool(seam.get("unknown"))))
-        elif seam["kind"] in ("call", "read", "write", "import") and move["kind"] in ("add", "interpolate", "rewire"):
+                                   unknown=bool(seam.get("unknown")), before=seam.get("before")))
+        elif seam["kind"] in ("call", "read", "write", "import") and move["kind"] in ("add", "interpolate"):
             placements.append(dict(seam=seam["id"], file=seam["file"], name=name, expect="read",
                                    unknown=bool(seam.get("unknown"))))
     for row in (rubric or {}).get("change", []):
@@ -50,13 +50,16 @@ def used(root, file, name):
     return False
 
 
-def still_present(root, name, file):
-    """(file, line) of every use of `name` in the seam's own file. Each reader is a seam of its own file,
-    so every other file is checked by its own placement."""
+def still_present(root, name, file, before=None):
+    """(file, line) where the seam's own line is still in its file. A seam keeps its line hash (`before`),
+    so the check survives lines that moved; without a hash it falls back to the name as a word."""
     path = Path(root) / file
     if not path.is_file():
         return []
-    return [(file, i + 1) for i, row in enumerate(path.read_text().splitlines()) if isis_find.word(name, row)]
+    rows = path.read_text().splitlines()
+    if before:
+        return [(file, i + 1) for i, row in enumerate(rows) if isis_find.sha(row) == before]
+    return [(file, i + 1) for i, row in enumerate(rows) if isis_find.word(name, row)]
 
 
 def observe(roster_list, root, tombstone_ok=()):
@@ -66,7 +69,7 @@ def observe(roster_list, root, tombstone_ok=()):
         if item["expect"] == "read" and not used(root, item["file"], item["name"]):
             missing.append(label)
         elif item["expect"] == "absent":
-            left = still_present(root, item["name"], item["file"])
+            left = still_present(root, item["name"], item["file"], item.get("before"))
             if left and item["unknown"]:
                 unknown.append(label)
             elif left:

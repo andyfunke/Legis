@@ -132,7 +132,7 @@ def check(moves, knot):
     for seam in knot["seams"]:
         if seam["id"] not in owner and seam["id"] not in keep_only:
             problems.append(f"seam {seam['id']} is in no move and not a KEEP seam")
-    zones = [(m["id"], m["zone"]) for m in moves if m.get("zone")]
+    zones = [(m["id"], z) for m in moves for z in (m.get("zones") or ([m["zone"]] if m.get("zone") else []))]
     for i, (a, za) in enumerate(zones):
         for b, zb in zones[i + 1:]:
             if za["file"] == zb["file"] and za["start"] < zb["end"] and zb["start"] < za["end"]:
