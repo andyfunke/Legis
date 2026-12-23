@@ -666,6 +666,11 @@ def audit(o, ask=None, hashing=None):
                 **({'class': dict(one_of=allowed + [OPEN], reply_fields=[
                     'value', 'why', 'rival', 'witnesses', 'spec_quote (Spec Hole only)',
                     'would_settle (when Open)'])} if 'class' in need else {}),
+                **({'check_not_run': 'Only if the judge says a failed check was never run or could '
+                    'not be judged at all, because the host, a tool or an input was missing: '
+                    '{witness, quote, run_needed}, quote copied exactly from that witness. A judge '
+                    'who reached a fail verdict is not this, even when a case could not be '
+                    'written. Else null.'} if 'class' in need else {}),
                 **({'admitted_defects': 'For each gate account, passed or failed, that shows the '
                     'gate changed a file it judged, and for each admitting gate that passed with a '
                     'duty unmet: [{witness, quote, defect, edited}], quote copied exactly from that '
@@ -699,7 +704,13 @@ def audit(o, ask=None, hashing=None):
             problem = 'no witness cited'
         elif label.startswith('Spec Hole') and not spec_quote(answer.get('spec_quote'), specs):
             problem = 'Spec Hole needs words quoted from the specification, and none matched'
-        if problem:
+        unrun = unrun_check(reply.get('check_not_run'), w.rows, chosen['address'])
+        if unrun:
+            # A check that never ran witnesses no class, whatever class was offered.
+            record['Class'] = dict(value=OPEN, by='code', why='the failed check never ran: '
+                                   + unrun['quote'], would_settle=unrun['run_needed'])
+            cite['Class'] += [unrun['witness']]
+        elif problem:
             record['Class'] = dict(value=OPEN, why=problem, by='worker',
                                    would_settle=answer.get('would_settle'))
             if label not in (None, OPEN):
@@ -839,6 +850,23 @@ def audit(o, ask=None, hashing=None):
     stopped = set(held) | {r.get('lane') for r in active.values()}
     record['live'] = not state.get('complete') and bool(stopped & ({lane} | set(record['also'])))
     return close(record, o.get('asked_before'))
+
+
+def unrun_check(claim, rows, address):
+    """The claim that a failed check never ran, if this step's own judge is quoted saying it."""
+    if not isinstance(claim, dict):
+        return None
+    quote = ' '.join(str(claim.get('quote', '')).split())
+    for row in rows:
+        if row['id'] != claim.get('witness') \
+                or row['name'] not in (f'judge notes {address}', f'failed gate {address}'):
+            continue
+        fact = row['fact']
+        said = fact.get('judge_says') if isinstance(fact, dict) else fact
+        if len(quote) >= 12 and quote in ' '.join(str(said).split()):
+            run_needed = claim.get('run_needed') or 'the failed check, run where it can run'
+            return dict(witness=row['id'], quote=quote, run_needed=str(run_needed))
+    return None
 
 
 def missing(record, field):

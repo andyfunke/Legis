@@ -214,6 +214,14 @@ class Admissions(unittest.TestCase):
 
 
 class CentralReport(unittest.TestCase):
+    def test_a_check_that_never_ran_must_be_quoted_from_its_own_judge(self):
+        rows = [dict(id='W1', name='judge notes a/09', fact='No runner here, so nothing was run.'),
+                dict(id='W2', name='judge notes b/09', fact='No runner here, so nothing was run.')]
+        claim = dict(witness='W1', quote='so nothing was run', run_needed='the suite')
+        self.assertEqual(audit.unrun_check(claim, rows, 'a/09')['run_needed'], 'the suite')
+        for bad in (None, dict(claim, witness='W2'), dict(claim, quote='it passed cleanly')):
+            self.assertIsNone(audit.unrun_check(bad, rows, 'a/09'))
+
     def test_without_a_slice_spec_hole_is_not_offered(self):
         calls = Calls()
         record = run(calls, state=session(held=dict(reason='x')))
