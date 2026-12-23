@@ -496,7 +496,11 @@ def born_adapter(ctx, work, files, tomb, witness):
         feature = dict(name='isis-' + str(ctx.patch), mode='patch', tests=str(tests), source=[str(work)], modules=modules)
         report = born.run(feature, dict(tests=witness or {}), 4)
         ctx.born_why = {m['test']: str(m.get('why') or '') for m in report['marks']}
-        ctx.born_marks = {m['test']: dict(verdict=m['verdict'], reason=m.get('reason')) for m in report['marks']}
+        meaning = {'BORN_RED': 'fails the old tree by assertion, passes the right answer, fails every wrong answer',
+                   'BORN_GREEN': 'a guard (kind keep): passes the old tree and the right answer, fails every wrong answer'}
+        ctx.born_marks = {m['test']: dict(verdict=m['verdict'], meaning=meaning.get(m['verdict'], m.get('reason')),
+                                          wrong_answers_tried=len((witness or {}).get(m['test'], {}).get('wrong') or []))
+                          for m in report['marks']}
         return {m['test']: ('BORN_RED' if m['verdict'] == 'BORN_RED' else m['verdict'] if m['verdict'] != 'REJECT'
                             else m.get('reason', 'REJECT')) for m in report['marks']}
     finally:
@@ -536,8 +540,10 @@ def I6(ctx, pin, base, rubric, claims):
             screen = ctx.born or (lambda w, f, t: born_adapter(ctx, w, f, t, witness))
             for ident, verdict in screen(work, files, tomb).items():
                 if verdict not in ('BORN_RED', 'BORN_GREEN'):
-                    hint = (' FIX: put "base_raises":"<ExceptionName>" next to "kind" in this test\'s witness entry (the name in the error above), '
-                        'or make the test assert so it fails by assertion.') if verdict == 'crash' else ''
+                    hint = (' FIX: an error raised inside the repository code on the old tree never counts, even with base_raises. Wrap the call '
+                            'in the test: try: result = call(...) except Exception as error: self.fail(str(error)), then assert on result. '
+                            'base_raises only covers an error the test itself raises, such as AttributeError for a name that does not exist yet.') \
+                        if verdict == 'crash' else ''
                     raise Refused(f'bad-test: {ident} is {verdict}: ' + getattr(ctx, 'born_why', {}).get(ident, '')[:400] + hint)
         ctx.frozen = {p: sha(t) for p, t in {**files, **tomb}.items()}
         ctx.tests = dict(files=files, tombstone=tomb, ids=sorted(new))
