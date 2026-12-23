@@ -249,7 +249,8 @@ class CentralReport(unittest.TestCase):
                      n={'step': f'e1/{LANE}/09#1', 'scope': 'card:a', 'op': 'megistus.code',
                         'from': [dict(node='s')]})
         state = session(held=dict(reason='x', reconcile=False),
-                        accepted={'Build/card:b/09': {}})             # the clean control
+                        accepted={'Build/card:b/09': {}},             # the clean control
+                        failures=[dict(address=LANE + '/09', gates=['G1'], edited=False)])
         state['deferred'][LANE]['address'] = LANE + '/09'
         answer = dict(value='Never-Built', rival='Regression', witnesses=['W1'])
         with mock.patch.object(audit, 'keyed_slice', return_value=('R1 a does x.', None)):
