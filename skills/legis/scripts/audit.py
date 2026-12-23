@@ -54,6 +54,8 @@ RECIPIENTS = {'Spec Hole': 'owner', 'Evidence Defect': 'test author, not the cod
 EXCERPT = 1600
 GATES_SHOWN = 8
 OPEN = 'Open'
+NO_FAULT = 'None: nothing was produced'
+RECONCILE = 'host operator'
 
 
 def digest(data):
@@ -100,22 +102,82 @@ def downstream(cards, edges):
     return found - set(cards)
 
 
+def scope_of(address):
+    """(kind, name) of the scope in 'Job/kind:name/NN'."""
+    kind, _, name = address.split('/')[1].partition(':') if '/' in address else (address, '', '')
+    return (kind, name)
+
+
+def reopened(faults, cards, edges, accepted):
+    """(accepted claims to reopen, cards they cover) for faults at cards, crossings or ROOT.
+
+    A fault's own cards are the card, both ends of the crossing, or every card. Those and every
+    card downstream reopen, with each crossing touching one of them, and ROOT with any card."""
+    own = set()
+    for name in faults:
+        edge = next((e for e in edges if e.get('id') == name), None)
+        if edge:
+            own |= {edge['from'], edge['to']}
+        elif name == 'ROOT':
+            own |= set(cards)
+        elif name in cards:
+            own.add(name)
+    fed = own | downstream(own, edges)
+    touching = {e['id'] for e in edges if e['from'] in fed or e['to'] in fed}
+    stale = set()
+    for claim in accepted:
+        kind, name = scope_of(claim)
+        if (kind == 'card' and name in fed) or (kind == 'edge' and name in touching) \
+                or (kind == 'ROOT' and fed):
+            stale.add(claim)
+    return stale, fed
+
+
 # State ---------------------------------------------------------------------------------------
+
+def liveness(ticket, row, o, rows=None):
+    """One worker, by what the run recorded on its ticket: its own limit, never a general one
+    when the ticket carries it."""
+    if ticket in o['returned'] or row.get('returned'):
+        return 'returned'
+    if row.get('silent'):
+        return 'silent'
+    beat = o['beats'].get(ticket, row.get('heard'))
+    if beat is None:                         # no activity yet: from dispatch, or from its turn
+        start = row.get('sent')
+        for name in row.get('ahead') or []:
+            other = (rows or {}).get(name)
+            if not other:
+                continue
+            if other.get('returned'):
+                end = other['returned']
+            elif liveness(name, other, o, rows) == 'live':
+                return 'live'                # queued behind a worker: not timed
+            else:                            # the first whole second it counted as silent
+                last = other.get('heard', other.get('sent'))
+                end = None if last is None else last + (other.get('limit') or o['budget']) + 1
+            if end is not None and start is not None:
+                start = max(start, end)
+        beat = start
+    if beat is None:
+        return 'unknown'
+    return 'live' if o['now'] - beat <= (row.get('limit') or o['budget']) else 'silent'
+
 
 def lane_state(lane, state, o):
     """(value, why, tickets) for one lane, from tickets, progress marks and returns."""
+    held_rows = (state.get('deferred', {}).get(lane) or {}).get('active') or {}
+    dead = [t for t, r in held_rows.items() if r.get('silent') and not r.get('returned')]
+    if dead:                                  # the run marked it silent past its own limit
+        return 'Dropped', ('silent past its limit of ' + str(held_rows[dead[0]].get('limit'))
+                           + ' seconds: ' + ', '.join(dead)), held_rows
     tickets = {t: r for t, r in state.get('active', {}).items() if r.get('lane') == lane}
     held = state.get('deferred', {}).get(lane)
     if tickets:
-        seen = []
-        for ticket in tickets:
-            beat = o['beats'].get(ticket)
-            if ticket in o['returned']:
-                seen.append('returned')
-            elif beat is None:
-                seen.append('unknown')
-            else:
-                seen.append('live' if o['now'] - beat <= o['budget'] else 'silent')
+        rows = dict(state.get('active', {}))
+        for other in state.get('deferred', {}).values():
+            rows.update(other.get('active') or {})
+        seen = [liveness(t, r, o, rows) for t, r in tickets.items()]
         if 'silent' in seen:                 # each worker is judged: a live one hides nobody
             dead = [t for t, v in zip(tickets, seen) if v == 'silent']
             return 'Dropped', ('open past the budget with no progress: ' + ', '.join(dead)), tickets
@@ -156,13 +218,18 @@ def barred(rulings, card, revision=None):
 
 
 def stalls(state, operators=None):
-    """{cause: [lanes]} for every stopped step. Lanes held at the same operator for the same
-    kind of reason are one cause. A gate flagged as edited is one too, held or not."""
+    """{cause: [lanes]} for every stopped step. Lanes share a ruling only when code can show they
+    share a cause: the same operator and word for word the same mechanical reason. A verdict or
+    a decision is particular to its lane, so each gets its own. A gate flagged as edited is a
+    stop too, held or not."""
     operators, found = operators or {}, {}
     held = dict(state.get('deferred', {}))
     for lane, h in sorted(held.items()):
+        reason = str(h.get('reason'))
+        own = any(lane_of(f['address']) == lane for f in state.get('gate_failures', [])) \
+            or reason.startswith(('unresolved', 'unqualified', 'set aside'))
         cause = (lane.partition('/')[0], operators.get(h.get('address'), ''),
-                 str(h.get('reason')).partition(':')[0])
+                 reason.replace(lane.rpartition(':')[2], '*'), *([lane] if own else []))
         found.setdefault(' | '.join(cause), []).append(lane)
     for f in state.get('gate_failures', []):
         lane = lane_of(f['address'])
@@ -213,6 +280,11 @@ def gate_marks(nodes, gates):
 def walk(nodes, address):
     """Back from a step along from[].node to the specification. (path, gaps), causes first."""
     start = [(ref, n) for ref, n in nodes.items() if address_of(n.get('step')) == address]
+    if not start:          # it never produced anything: walk from the last step of its lane
+        before = sorted((address_of(n.get('step')), ref) for ref, n in nodes.items()
+                        if lane_of(address_of(n.get('step'))) == lane_of(address)
+                        and address_of(n.get('step')) < address)
+        start = [(ref, nodes[ref]) for _, ref in before[-1:]]
     if not start:
         return [], [f'not recorded: step {address}']
     path, gaps, seen, rooted = [], [], set(), False
@@ -333,8 +405,10 @@ def events(state, report, gate_notes):
                               control=control, notes=None, revision=c.get('now')))
     for r in rows:
         if r['status'] != 'green':
+            where = 'Build/ROOT' if r['feature'] == 'ROOT' else \
+                'Wiring/edge:' + r['feature'] if r['test'] == 'wiring' else 'Build/card:' + r['feature']
             found.append(dict(
-                order=len(found), lane='Build/card:' + r['feature'], address=r['test'],
+                order=len(found), lane=where, address=r['test'],
                 obligation=f"{r['feature']}/{r['test']}", kind='test ' + r['status'],
                 intended='the test runs, passes and fails on a blank module',
                 actual=f"{r['status']}: {(r.get('error') or '')[-300:]}", control=control,
@@ -435,14 +509,13 @@ def audit(o, ask=None, hashing=None):
     w = Witnesses(hashing)
     found = events(state, report, o.get('gate_notes') or {})
     active, held = state.get('active', {}), state.get('deferred', {})
-    o['beats'] = dict({t: r['beat'] for t, r in active.items() if r.get('beat')}, **o['beats'])
     edited = [e for e in found if e['kind'] in ('gate edited', 'test edited')]
     stuck = {(h.get('feature'), h.get('test')) for h in (report or {}).get('heals', [])
              if h.get('status') != 'healed'}
     exhausted = [e for e in found if e.get('row') and (e['row']['feature'], e['row']['test']) in stuck]
-    live = [t for t in active if t in o['beats'] and o['now'] - o['beats'][t] <= o['budget']]
+    live = [t for t, r in active.items() if liveness(t, r, o) == 'live']
     reasons = []
-    silent = [t for t in active if t in o['beats'] and t not in live]
+    silent = [t for t, r in active.items() if liveness(t, r, o) == 'silent']
     idle = state.get('started') and not state.get('complete') and not active and not held
     if held or idle or silent or (active and not live):
         reasons.append('stall')
@@ -623,9 +696,11 @@ def audit(o, ask=None, hashing=None):
 
     # The one question for a worker
     need = []
-    if chosen and not value:
+    quiet = chosen and chosen['kind'] == 'held' \
+        and record['State']['value'] in ('Dropped', 'Timed-Out-Unreconciled')
+    if chosen and not value and not quiet:
         need.append('class')
-    if shown:
+    if shown and not quiet:
         need.append('admitted_defects')
     reply = {}
     if need:
@@ -638,8 +713,14 @@ def audit(o, ask=None, hashing=None):
             prior_verified_pass=bool(before),
             questions=dict(
                 **({'class': dict(one_of=allowed + [OPEN], reply_fields=[
-                    'value', 'why', 'rival', 'witnesses', 'spec_quote (Spec Hole only)',
+                    'contract_can_carry_it (first: false when the duty needs an operation, type or '
+                    'field that the declared ports do not have)', 'value', 'why', 'rival', 'witnesses', 'spec_quote (Spec Hole only)',
                     'would_settle (when Open)'])} if 'class' in need else {}),
+                **({'check_not_run': 'Only if the judge says a failed check was never run or could '
+                    'not be judged at all, because the host, a tool or an input was missing: '
+                    '{witness, quote, run_needed}, quote copied exactly from that witness. A judge '
+                    'who reached a fail verdict is not this, even when a case could not be '
+                    'written. Else null.'} if 'class' in need else {}),
                 **({'admitted_defects': 'For each gate account, passed or failed, that shows the '
                     'gate changed a file it judged, and for each admitting gate that passed with a '
                     'duty unmet: [{witness, quote, defect, edited}], quote copied exactly from that '
@@ -673,7 +754,15 @@ def audit(o, ask=None, hashing=None):
             problem = 'no witness cited'
         elif label.startswith('Spec Hole') and not spec_quote(answer.get('spec_quote'), specs):
             problem = 'Spec Hole needs words quoted from the specification, and none matched'
-        if problem:
+        if label == 'Never-Built' and answer.get('contract_can_carry_it') is False and specs:
+            label = 'Spec Hole (Undisclosed)'        # by definition: nothing could have built it
+        unrun = unrun_check(reply.get('check_not_run'), w.rows, chosen['address'])
+        if unrun:
+            # A check that never ran witnesses no class, whatever class was offered.
+            record['Class'] = dict(value=OPEN, by='code', why='the failed check never ran: '
+                                   + unrun['quote'], would_settle=unrun['run_needed'])
+            cite['Class'] += [unrun['witness']]
+        elif problem:
             record['Class'] = dict(value=OPEN, why=problem, by='worker',
                                    would_settle=answer.get('would_settle'))
             if label not in (None, OPEN):
@@ -685,6 +774,17 @@ def audit(o, ask=None, hashing=None):
                 record['quoted'] = ' '.join(str(answer['spec_quote']).split())
             cite['Class'] += cited
     record.setdefault('Class', dict(value=OPEN, why='no diverging event to classify'))
+    if record['State']['value'] in ('Dropped', 'Timed-Out-Unreconciled') \
+            and (not chosen or chosen['kind'] == 'held'):
+        record['Class'] = dict(value=OPEN, why='no artifact departed')
+
+    # A worker's or report's "never built" opens a repair only where code can see the same.
+    if record['Class']['value'] == 'Never-Built' and not (
+            record.get('walk', {}).get('complete')
+            and unbuilt(o.get('nodes') or {}, epoch, sliced)):
+        record['Class']['advisory'] = True
+        lines = [x for x in (sliced or '').splitlines() if epoch and epoch.lower() in x.lower()]
+        record['quoted'] = ' '.join(' '.join(lines).split())[:600] or None
 
     # Approval point
     flagged, reported = [], []
@@ -764,7 +864,7 @@ def audit(o, ask=None, hashing=None):
     elif admitted:
         record['Approval Point'] = dict(value=admitted)
         cite['Approval Point'] += cite['First Divergence'][:1]
-    elif chosen and chosen['kind'] in ('gate failed', 'held'):
+    elif chosen and chosen['kind'] in ('gate failed', 'gate edited', 'held'):
         record['Approval Point'] = dict(value='none: stopped at ' + str(chosen['address'])
                                         + ', nothing admitted it')
         cite['Approval Point'] += cite['First Divergence'][:1]
@@ -787,10 +887,10 @@ def audit(o, ask=None, hashing=None):
     edges = (o.get('manifest') or {}).get('crossings', [])
     accepted = state.get('accepted', {})
     bad = {epoch_of(lane_of(f['gate'])) for f in flagged}
-    stale = {a for f in flagged for a in accepted
-             if lane_of(a) == lane_of(f['gate']) and a >= f['gate']}
-    fed = downstream(bad | ({epoch} if epoch else set()), edges)
-    stale |= {a for a in accepted if epoch_of(lane_of(a)) in fed}
+    cards = (o.get('manifest') or {}).get('cards') or sorted(
+        {scope_of(a)[1] for a in accepted if scope_of(a)[0] == 'card'}
+        | {e[end] for e in edges for end in ('from', 'to')})
+    stale, fed = reopened(bad | ({epoch} if epoch else set()), cards, edges, accepted)
     if chosen and chosen['address'] in accepted:
         stale.add(chosen['address'])
     record['dependent_claims_to_reopen'] = sorted(stale)
@@ -802,9 +902,39 @@ def audit(o, ask=None, hashing=None):
             record[f] = dict(value=OPEN, why='no witness', witnesses=[])
     record['witnesses'] = w.rows
     record['spec_slice'] = 'given' if specs else slice_problem or 'none'
+    record['at'] = chosen and chosen['address']
     stopped = set(held) | {r.get('lane') for r in active.values()}
     record['live'] = not state.get('complete') and bool(stopped & ({lane} | set(record['also'])))
     return close(record, o.get('asked_before'))
+
+
+def unrun_check(claim, rows, address):
+    """The claim that a failed check never ran, if this step's own judge is quoted saying it."""
+    if not isinstance(claim, dict):
+        return None
+    quote = ' '.join(str(claim.get('quote', '')).split())
+    for row in rows:
+        if row['id'] != claim.get('witness') \
+                or row['name'] not in (f'judge notes {address}', f'failed gate {address}'):
+            continue
+        fact = row['fact']
+        said = fact.get('judge_says') if isinstance(fact, dict) else fact
+        if len(quote) >= 12 and quote in ' '.join(str(said).split()):
+            run_needed = claim.get('run_needed') or 'the failed check, run where it can run'
+            return dict(witness=row['id'], quote=quote, run_needed=str(run_needed))
+    return None
+
+
+def unbuilt(nodes, card, sliced):
+    """Whether code can see that a duty keyed to this card was never built: the card has a
+    keyed specification slice, its code was judged, and no step outside test design carries
+    a file that test design did not."""
+    mine = [n for n in nodes.values() if str(n.get('scope', '')).partition(':')[2] == card]
+    design = [n for n in mine if '/Testgen/' in n['step']]
+    build = [n for n in mine if '/Testgen/' not in n['step']]
+    tests = {p for n in design for p in (n.get('paths') or {}).values()}
+    return bool(sliced) and any(n.get('op') == 'megistus.code' for n in build) \
+        and not any(p not in tests for n in build for p in (n.get('paths') or {}).values())
 
 
 def missing(record, field):
@@ -841,6 +971,20 @@ def close(record, asked_before=False):
         action = ACTIONS[label.split(' (')[0]]
         if label.startswith('Regression') and 'Approval Point' in opened:
             action, decisive = None, ['Approval Point']
+    nothing_made = record['State']['value'] in ('Dropped', 'Timed-Out-Unreconciled') \
+        and label == OPEN and record['Class'].get('why') == 'no artifact departed'
+    if nothing_made:                       # a worker that never answered is not a fault class
+        fd = record['First Divergence']
+        if fd['value'] == OPEN and record.get('at'):
+            record['First Divergence'] = dict(value=record['at'], control=None,
+                                              why='the step was sent and nothing came back',
+                                              witnesses=record['State']['witnesses'])
+        opened = [f for f in FIELDS if record[f]['value'] == OPEN]
+        action, decisive = 'reconcile the ticket', []
+        opened = [f for f in opened if f != 'Class']
+        record['Class'] = dict(value=NO_FAULT, why='no artifact departed', witnesses=
+                               record['State']['witnesses'])
+        label = NO_FAULT
     needed = [dict(field=f, witness=w_, fetched_by=who)
               for f in decisive for w_, who in [missing(record, f)]] if not action else []
     record.update(open=opened, next_action=action, missing=needed)
@@ -849,14 +993,14 @@ def close(record, asked_before=False):
     if record['next_action'] == 'wait':
         to = 'horus'
     elif record['next_action']:
-        to = RECIPIENTS[label.split(' (')[0]]
+        to = RECONCILE if label == NO_FAULT else RECIPIENTS[label.split(' (')[0]]
     elif needed and not asked_before:                      # fetch it, then ask once more
         record['next_action'], to = 'fetch witness', needed[0]['fetched_by']
     else:
         record['next_action'], to = 'owner decides', 'owner'
     record['recipient'] = to
     record['judgments'] = judge(record)
-    if 'FAIL' in record['judgments'].values():
+    if 'FAIL' in record['judgments'].values() or record['Class'].get('advisory'):
         record.update(repair_allowed=False, recipient='owner', next_action='owner decides')
     record['hold'] = dict(
         lifts='the step returns' if record['next_action'] == 'wait' else
@@ -875,10 +1019,10 @@ def judge(record):
         necessity=all(set(record[f]['witnesses']) <= set(rows) and record[f]['witnesses']
                       for f in held),
         sufficiency=bool(record['next_action'] and record['recipient']),
-        discrimination=label == OPEN or bool(rival) and rival != label,
+        discrimination=label in (OPEN, NO_FAULT) or bool(rival) and rival != label,
         composition=not (label.startswith('Regression') and 'prior' not in rows.values())
         and not (record['State']['value'] == 'Running' and record['repair_allowed']),
-        reconstruction=fd['value'] == OPEN or bool(fd.get('control'))
+        reconstruction=fd['value'] == OPEN or label == NO_FAULT or bool(fd.get('control'))
         and fd.get('control') != fd['value'],
         closure=all(f in {m['field'] for m in record['missing']} for f in record['open']
                     if f in DECISIVE and record['next_action'] != 'wait')

@@ -3,6 +3,7 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[1]/'skills/legis/scripts'
@@ -214,6 +215,56 @@ class Admissions(unittest.TestCase):
 
 
 class CentralReport(unittest.TestCase):
+    def test_a_check_that_never_ran_must_be_quoted_from_its_own_judge(self):
+        rows = [dict(id='W1', name='judge notes a/09', fact='No runner here, so nothing was run.'),
+                dict(id='W2', name='judge notes b/09', fact='No runner here, so nothing was run.')]
+        claim = dict(witness='W1', quote='so nothing was run', run_needed='the suite')
+        self.assertEqual(audit.unrun_check(claim, rows, 'a/09')['run_needed'], 'the suite')
+        for bad in (None, dict(claim, witness='W2'), dict(claim, quote='it passed cleanly')):
+            self.assertIsNone(audit.unrun_check(bad, rows, 'a/09'))
+
+    def test_never_built_is_a_spec_hole_when_the_contract_cannot_carry_the_duty(self):
+        with tempfile.TemporaryDirectory() as temp:
+            spec = Path(temp)/'slice.md'
+            spec.write_text('R7 An old pass is renewed before it is sent.')
+            answer = dict(value='Never-Built', rival='Regression', witnesses=['W1'],
+                          contract_can_carry_it=False, spec_quote='renewed before it is sent')
+            record = run(Calls(**{'class': answer}), spec=[str(spec)],
+                         state=session(held=dict(reason='x', reconcile=False)), **red_after_heal())
+        self.assertEqual(field(record, 'Class'), 'Spec Hole (Undisclosed)')
+
+    def test_never_built_needs_code_to_see_that_nothing_was_written(self):
+        def node(job, at, op, **paths):
+            return dict(step=f'e1/{job}/card:a/{at}#1', scope='card:a', op=op, paths=paths)
+        design = node('Testgen', '03', 'megistus.plan', k='test.py')
+        judged = node('Build', '09', 'megistus.code', k='test.py')
+        written = node('Build', '06', 'megistus.lower_code', m='a.py')
+        self.assertTrue(audit.unbuilt({1: design, 2: judged}, 'a', 'R1 a'))
+        self.assertFalse(audit.unbuilt({1: design, 2: judged, 3: written}, 'a', 'R1 a'))
+        self.assertFalse(audit.unbuilt({1: design, 2: judged}, 'a', None))   # no keyed duty
+        self.assertFalse(audit.unbuilt({1: design}, 'a', 'R1 a'))            # never reached code
+
+    def test_a_never_built_that_code_confirms_opens_the_repair(self):
+        nodes = dict(s=dict(step='e1/Spec#0', op='spec'),
+                     n={'step': f'e1/{LANE}/09#1', 'scope': 'card:a', 'op': 'megistus.code',
+                        'from': [dict(node='s')]})
+        state = session(held=dict(reason='x', reconcile=False),
+                        accepted={'Build/card:b/09': {}},             # the clean control
+                        failures=[dict(address=LANE + '/09', gates=['G1'], edited=False)])
+        state['deferred'][LANE]['address'] = LANE + '/09'
+        answer = dict(value='Never-Built', rival='Regression', witnesses=['W1'])
+        with mock.patch.object(audit, 'keyed_slice', return_value=('R1 a does x.', None)):
+            record = run(Calls(**{'class': answer}), state=state, nodes=nodes)
+        self.assertEqual((record['Class'].get('advisory'), record['repair_allowed']), (None, True))
+
+    def test_a_never_built_that_code_cannot_see_stays_locked(self):
+        answer = dict(value='Never-Built', rival='Regression', witnesses=['W1'])
+        record = run(Calls(**{'class': answer}),
+                     state=session(held=dict(reason='x', reconcile=False)), **red_after_heal())
+        self.assertEqual((field(record, 'Class'), record['repair_allowed'], record['recipient'],
+                          record['next_action']),
+                         ('Never-Built', False, 'owner', 'owner decides'))
+
     def test_without_a_slice_spec_hole_is_not_offered(self):
         calls = Calls()
         record = run(calls, state=session(held=dict(reason='x')))
@@ -232,6 +283,7 @@ class CentralReport(unittest.TestCase):
         self.assertEqual(field(record, 'Class'), 'Evidence Defect')
         self.assertEqual(record['model_calls'], 0)
         self.assertEqual(record['recipient'], 'test author, not the code author')
+        self.assertNotIn('Approval Point', record['open'])
 
     def test_an_edit_claim_without_hashes_is_reported_not_verified(self):
         state = session(held=dict(reason='x'), accepted={'Build/card:b/06': {}},
@@ -291,11 +343,26 @@ class CentralReport(unittest.TestCase):
         record = run(state=state, beats=dict(t1=999.0, t2=1.0))
         self.assertEqual(field(record, 'State'), 'Dropped')
 
-    def test_every_stopped_step_is_grouped_by_cause(self):
-        state = session(held=dict(reason='unqualified crossing: G2'))
+    def test_only_a_shared_mechanical_cause_is_one_group(self):
+        state = session(held=dict(reason='no frozen tests for a'))
         state['deferred']['Build/card:b'] = dict(address='Build/card:b/03',
-                                                 reason='unqualified crossing: G6')
+                                                 reason='no frozen tests for b')
         self.assertEqual(list(audit.stalls(state).values()), [[LANE, 'Build/card:b']])
+        for lane in state['deferred']:
+            state['deferred'][lane]['reason'] = 'unqualified crossing: G2'
+        self.assertEqual(len(audit.stalls(state)), 2)
+
+    def test_a_silent_worker_is_marked_by_its_own_limit_and_costs_no_call(self):
+        state = session(held=dict(reason='interrupted', reconcile=True))
+        state['deferred'][LANE]['active'] = dict(t9=dict(silent=900.0, limit=600))
+        calls = Calls()
+        record = run(calls, state=state)
+        self.assertEqual(field(record, 'State'), 'Dropped')
+        self.assertIn('600', record['State']['why'])
+        self.assertEqual((calls.packets, record['recipient'], record['open']),
+                         ([], 'host operator', ['First Divergence'] if record['First Divergence']
+                          ['value'] == 'Open' else []))
+        self.assertFalse(record['repair_allowed'])
 
     def test_a_control_ruled_defective_is_refused(self):
         state = session(held=dict(reason='x'), failures=[dict(address=LANE + '/06', gates=['G2'])],
@@ -344,7 +411,7 @@ class CentralReport(unittest.TestCase):
         state = session(active=True)
         state['jobs'] = dict(Build=dict(decision='accept'))
         state['ledger'] = [dict(ticket='t1', operator='megistus.code', phase='execute')]
-        state['active']['t1']['beat'] = 999.0
+        state['active']['t1']['heard'] = 999.0
         state['children'] = dict(c=dict(owner='a', original_revision='v1', returned='e'))
         record = run(state=state, asked='status')
         self.assertEqual(field(record, 'State'), 'Running')
