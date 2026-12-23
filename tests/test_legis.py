@@ -56,6 +56,28 @@ class TestLegis(unittest.TestCase):
         repair = [n["operator"] for n in compile_rail(self.m)["nodes"] if n["scope"] == "owner:producer"]
         self.assertEqual(repair[repair.index("horus.flash") + 1], "horus.run_suite")
 
+    def test_each_card_builds_after_its_own_tests_only(self):
+        rail = compile_rail(self.m)
+        index = {n["address"]: n for n in rail["nodes"]}
+
+        def ancestors(address):
+            found = set()
+            queue = list(index[address]["requires"])
+            while queue:
+                current = queue.pop()
+                if current not in found:
+                    found.add(current)
+                    queue.extend(index[current]["requires"])
+            return found
+        code = next(n for n in rail["nodes"] if n["scope"] == "card:reader"
+                    and n["operator"] == "megistus.lower_code")
+        scopes = {index[a]["scope"] for a in ancestors(code["address"]) if index[a]["job"] == code["job"]}
+        self.assertEqual(scopes, {"card:reader"})
+        self.assertIn("megistus.test_gate",
+                      [index[a]["operator"] for a in ancestors(code["address"])])
+        self.assertEqual(rail["after"]["Wiring"], [code["job"]])
+        self.assertEqual(rail["after"][code["job"]], ["Admission"])
+
     def test_duplicate_card(self):
         self.m["cards"].append("reader")
         with self.assertRaises(ValueError):

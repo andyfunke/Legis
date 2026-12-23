@@ -213,7 +213,7 @@
         ]
       ]
     },
-    "Testgen": {
+    "Build": {
       "after": [
         "Admission"
       ],
@@ -224,24 +224,13 @@
         ],
         [
           "EACH_CARD",
-          "horus.swarm_dispatch @test"
-        ]
-      ]
-    },
-    "Featuregen": {
-      "after": [
-        "Testgen"
-      ],
-      "lanes": [
-        [
-          "EACH_CARD",
-          "horus.swarm_dispatch @plan @code horus.run_suite horus.epoch_join horus.epoch_qualify"
+          "horus.swarm_dispatch @test horus.swarm_dispatch @plan @code horus.run_suite horus.epoch_join horus.epoch_qualify"
         ]
       ]
     },
     "Wiring": {
       "after": [
-        "Featuregen"
+        "Build"
       ],
       "lanes": [
         [
