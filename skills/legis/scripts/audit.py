@@ -691,6 +691,10 @@ def audit(o, ask=None, hashing=None):
     for item in reply.get('admitted_defects') or []:
         row_ = next((r for r in w.rows if r['id'] == item.get('witness')
                      and r['name'].startswith(('admitting gate ', 'failed gate '))), None)
+        if row_ is None:                                  # the same notes under their other name
+            notes = next((r['name'] for r in w.rows if r['id'] == item.get('witness')
+                          and r['name'].startswith('judge notes ')), None)
+            row_ = next((r for r in w.rows if notes and r['name'] == 'failed gate ' + notes[12:]), None)
         said = ' '.join(str(row_['fact']['judge_says']).split()) if row_ else ''
         quote = ' '.join(str(item.get('quote', '')).split())
         sound = row_ and len(quote) >= 12 and quote in said
