@@ -214,7 +214,7 @@ def walk(nodes, address):
     """Back from a step along from[].node to the specification. (path, gaps), causes first."""
     start = [(ref, n) for ref, n in nodes.items() if address_of(n.get('step')) == address]
     if not start:
-        return [], [f'no node for step {address}']
+        return [], [f'not recorded: step {address}']
     path, gaps, seen, rooted = [], [], set(), False
 
     def visit(ref, node):
@@ -227,7 +227,7 @@ def walk(nodes, address):
             if parent.get('node') in nodes:
                 visit(parent['node'], nodes[parent['node']])
             else:
-                gaps.append(f"no node for {parent.get('step')}, read by {node.get('step')}")
+                gaps.append(f"not recorded: {parent.get('step')}, read by {node.get('step')}")
         path.append(dict(node, ref=ref))
 
     for ref, node in start:
