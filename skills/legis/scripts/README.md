@@ -27,6 +27,8 @@ package; TypeScript work needs `TYPESCRIPT`, the installed `typescript` package.
 | `isis_find.py` | Finds every place a patch touches by code: symbols, uses, imports, tests, docs, string and config hits | library: `index`, `expand`, `widen` | tree root, picked symbols | seams | the patch runner |
 | `tie.py` | Ties a station's seams by code: parse, readers of removed names, readers of added names, tests for made parts | library: `tie` | scratch tree, Knot | Knot, failed groups | the patch runner |
 | `tombtests.py` | Writes four tombstone tests per forbidden name | library: `write` | rubric | test files | the patch runner |
+| `isis_canary.py` | Placements of a patch: what must be read after it and what must be gone, observed by code | library: `roster`, `observe` | Knot, tree | matrix | the patch runner |
+| `isis.py` | The patch rail: pin, find, claims, rubric, tests, plan, cut, tie, observe, run, heal, judge, close; holds with a mailed record | library: `run`, `heal`, `hold`, `retry`, `tick` | repo, base, request, host, workers | branch and draft, or Held | Horus |
 | `legis.py` | Compile the instruction order | `legis.py MANIFEST` | manifest | positions | Horus |
 
 Kept in Horus because it is the dispatcher itself: `legis_host.py`. Kept in Chiron:
