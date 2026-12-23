@@ -713,7 +713,8 @@ def audit(o, ask=None, hashing=None):
             prior_verified_pass=bool(before),
             questions=dict(
                 **({'class': dict(one_of=allowed + [OPEN], reply_fields=[
-                    'value', 'why', 'rival', 'witnesses', 'spec_quote (Spec Hole only)',
+                    'contract_can_carry_it (first: false when the duty needs an operation, type or '
+                    'field that the declared ports do not have)', 'value', 'why', 'rival', 'witnesses', 'spec_quote (Spec Hole only)',
                     'would_settle (when Open)'])} if 'class' in need else {}),
                 **({'check_not_run': 'Only if the judge says a failed check was never run or could '
                     'not be judged at all, because the host, a tool or an input was missing: '
@@ -753,6 +754,8 @@ def audit(o, ask=None, hashing=None):
             problem = 'no witness cited'
         elif label.startswith('Spec Hole') and not spec_quote(answer.get('spec_quote'), specs):
             problem = 'Spec Hole needs words quoted from the specification, and none matched'
+        if label == 'Never-Built' and answer.get('contract_can_carry_it') is False and specs:
+            label = 'Spec Hole (Undisclosed)'        # by definition: nothing could have built it
         unrun = unrun_check(reply.get('check_not_run'), w.rows, chosen['address'])
         if unrun:
             # A check that never ran witnesses no class, whatever class was offered.

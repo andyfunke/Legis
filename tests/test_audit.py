@@ -222,6 +222,16 @@ class CentralReport(unittest.TestCase):
         for bad in (None, dict(claim, witness='W2'), dict(claim, quote='it passed cleanly')):
             self.assertIsNone(audit.unrun_check(bad, rows, 'a/09'))
 
+    def test_never_built_is_a_spec_hole_when_the_contract_cannot_carry_the_duty(self):
+        with tempfile.TemporaryDirectory() as temp:
+            spec = Path(temp)/'slice.md'
+            spec.write_text('R7 An old pass is renewed before it is sent.')
+            answer = dict(value='Never-Built', rival='Regression', witnesses=['W1'],
+                          contract_can_carry_it=False, spec_quote='renewed before it is sent')
+            record = run(Calls(**{'class': answer}), spec=[str(spec)],
+                         state=session(held=dict(reason='x', reconcile=False)), **red_after_heal())
+        self.assertEqual(field(record, 'Class'), 'Spec Hole (Undisclosed)')
+
     def test_without_a_slice_spec_hole_is_not_offered(self):
         calls = Calls()
         record = run(calls, state=session(held=dict(reason='x')))
