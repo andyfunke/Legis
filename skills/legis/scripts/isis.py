@@ -494,6 +494,8 @@ def born_adapter(ctx, work, files, tomb, witness):
         modules = sorted(p.name for p in Path(work).glob('*.py'))
         feature = dict(name='isis-' + str(ctx.patch), mode='patch', tests=str(tests), source=[str(work)], modules=modules)
         report = born.run(feature, dict(tests=witness or {}), 4)
+        ctx.born_why = {m['test']: str(m.get('why') or '') for m in report['marks']}
+        ctx.born_marks = {m['test']: dict(verdict=m['verdict'], reason=m.get('reason')) for m in report['marks']}
         return {m['test']: ('BORN_RED' if m['verdict'] == 'BORN_RED' else m['verdict'] if m['verdict'] != 'REJECT'
                             else m.get('reason', 'REJECT')) for m in report['marks']}
     finally:
@@ -533,7 +535,7 @@ def I6(ctx, pin, base, rubric, claims):
             screen = ctx.born or (lambda w, f, t: born_adapter(ctx, w, f, t, witness))
             for ident, verdict in screen(work, files, tomb).items():
                 if verdict not in ('BORN_RED', 'BORN_GREEN'):
-                    raise Refused(f'bad-test: {ident} is {verdict}')
+                    raise Refused(f'bad-test: {ident} is {verdict}: ' + getattr(ctx, 'born_why', {}).get(ident, '')[:400])
         ctx.frozen = {p: sha(t) for p, t in {**files, **tomb}.items()}
         ctx.tests = dict(files=files, tombstone=tomb, ids=sorted(new))
     finally:
@@ -603,7 +605,7 @@ def I7(ctx, rubric, knot, claims, tests):
         rows.append(dict(id=r['id'], moves=r.get('moves') or [m['id'] for m in moves], tests=mine))
     for row in rubric.get('forbid', []):
         owners = [m['id'] for m in moves if m['kind'] == 'remove' and any(
-            row['name'] == t.split('.')[-1] for t in m['targets'])]
+            row['name'].split('.')[-1] == t.split('.')[-1] for t in m['targets'])]
         if owners:
             rows.append(dict(id=row['id'], moves=owners, tests=tomb_ids(row['id'])))
     order.attach_tests(stations, rows)
@@ -736,7 +738,7 @@ def tombstone_stub(ctx, knot, matrix, seam):
     `knot.close` holds with open-seam."""
     move = next((m for m in knot['moves'] if m['id'] == seam.get('move')), {'targets': []})
     names = [t.split('.')[-1] for t in move['targets']] + [(seam.get('symbol') or '').split('.')[-1]]
-    row = next((r for r in ctx.rubric.get('forbid', []) if r['name'] in names), None)
+    row = next((r for r in ctx.rubric.get('forbid', []) if r['name'].split('.')[-1] in names), None)
     name = row['name'] if row else names[0]
     if row is None or not matrix['clean']:
         raise Stop('open-seam', f'no FORBID row for {name}')
@@ -820,6 +822,7 @@ def I13(ctx, work, pin, claims, tests, report, matrix, tombstones, knot, rubric)
         reply = valid([gate], retry(ctx, 'refused:I13', 'judge-fail', lambda g=gate: ctx.workers.judge(dict(
             gate=g, claim='this patch does every CHANGE row and breaks no KEEP row', pin=pin, claims=claims,
             tests=tests, report=report, matrix=matrix, tombstone_records=tombstones, knot=knot, rubric=rubric,
+            born_at_base=getattr(ctx, 'born_marks', {}), diff=git(ctx.scratch, 'diff', pin['parent'], 'HEAD')[:30000],
             workspace=str(work)))), 'judge')
         gates[gate] = reply[gate]
     exam = valid(['verdict'], retry(ctx, 'refused:I13', 'judge-fail', lambda: ctx.workers.exam(
