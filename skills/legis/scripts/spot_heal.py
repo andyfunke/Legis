@@ -7,9 +7,12 @@ locate with parser or compiler diagnostics.
 
 usage: spot_heal.py ROOT --failing CMD --suite CMD --tests PATH... --propose CMD
                     [--readers CMD] [--pick CMD] [--node FILE::NAME] [--cap 3] [--record FILE]
+                    [--before CMD]
 CMD is a shell command run in a copy of ROOT; exit 0 means pass. --propose reads a JSON packet
 on stdin and prints {"patches": ["<whole replacement function>", ...]}. --pick reads
 {"candidates": [...], "failure": "..."} and prints {"node": "file::name"}.
+--before runs in ROOT once, before the first patch; if it fails nothing is patched. A repair run by
+hand passes `tombstone.py born ...` there, so the fault is frozen while it still exists.
 Exit 0 healed, 2 set aside at the cap or on repetition, 3 no node could be named.
 """
 import argparse
@@ -315,7 +318,7 @@ def packet(source, key, output, failed, test=None):
 
 
 def heal(root, failing, suite, tests, propose, readers=None, pick=None, node=None, cap=3,
-         test=None):
+         test=None, before=None):
     root = Path(root).resolve()
     record = dict(rounds=[], status=None, node=None)
     source = Source(root, tests)
@@ -332,6 +335,11 @@ def heal(root, failing, suite, tests, propose, readers=None, pick=None, node=Non
     if not key:
         return dict(record, status='no_node', candidates=how, failure=output[-2000:])
     record.update(node=key, located_by=how)
+    if before:
+        code, out, err = command(before, root)
+        if code:
+            return dict(record, status='set_aside',
+                        why='not patched, the step before patching failed: ' + (out + err)[-400:])
     rel, found = source.node(key)
     seen = {found['fingerprint']} - {None}
     checks = [('failing test', failing), ('suite', suite)] + (
@@ -381,6 +389,7 @@ def main(argv=None):
         parser.add_argument(name, required=True)
     parser.add_argument('--tests', nargs='+', required=True, help='frozen test paths under ROOT')
     parser.add_argument('--readers')
+    parser.add_argument('--before')
     parser.add_argument('--pick')
     parser.add_argument('--node')
     parser.add_argument('--cap', type=int, default=3)
