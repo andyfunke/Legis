@@ -102,9 +102,40 @@ def downstream(cards, edges):
     return found - set(cards)
 
 
+def scope_of(address):
+    """(kind, name) of the scope in 'Job/kind:name/NN'."""
+    kind, _, name = address.split('/')[1].partition(':') if '/' in address else (address, '', '')
+    return (kind, name)
+
+
+def reopened(faults, cards, edges, accepted):
+    """(accepted claims to reopen, cards they cover) for faults at cards, crossings or ROOT.
+
+    A fault's own cards are the card, both ends of the crossing, or every card. Those and every
+    card downstream reopen, with each crossing touching one of them, and ROOT with any card."""
+    own = set()
+    for name in faults:
+        edge = next((e for e in edges if e.get('id') == name), None)
+        if edge:
+            own |= {edge['from'], edge['to']}
+        elif name == 'ROOT':
+            own |= set(cards)
+        elif name in cards:
+            own.add(name)
+    fed = own | downstream(own, edges)
+    touching = {e['id'] for e in edges if e['from'] in fed or e['to'] in fed}
+    stale = set()
+    for claim in accepted:
+        kind, name = scope_of(claim)
+        if (kind == 'card' and name in fed) or (kind == 'edge' and name in touching) \
+                or (kind == 'ROOT' and fed):
+            stale.add(claim)
+    return stale, fed
+
+
 # State ---------------------------------------------------------------------------------------
 
-def liveness(ticket, row, o):
+def liveness(ticket, row, o, rows=None):
     """One worker, by what the run recorded on its ticket: its own limit, never a general one
     when the ticket carries it."""
     if ticket in o['returned'] or row.get('returned'):
@@ -112,6 +143,22 @@ def liveness(ticket, row, o):
     if row.get('silent'):
         return 'silent'
     beat = o['beats'].get(ticket) or row.get('heard')
+    if beat is None:                         # no activity yet: from dispatch, or from its turn
+        start = row.get('sent')
+        for name in row.get('ahead') or []:
+            other = (rows or {}).get(name)
+            if not other:
+                continue
+            if other.get('returned'):
+                end = other['returned']
+            elif liveness(name, other, o, rows) == 'live':
+                return 'live'                # queued behind a worker: not timed
+            else:                            # the first whole second it counted as silent
+                last = other.get('heard') or other.get('sent')
+                end = last and last + (other.get('limit') or o['budget']) + 1
+            if end and start is not None:
+                start = max(start, end)
+        beat = start
     if beat is None:
         return 'unknown'
     return 'live' if o['now'] - beat <= (row.get('limit') or o['budget']) else 'silent'
@@ -127,7 +174,10 @@ def lane_state(lane, state, o):
     tickets = {t: r for t, r in state.get('active', {}).items() if r.get('lane') == lane}
     held = state.get('deferred', {}).get(lane)
     if tickets:
-        seen = [liveness(t, r, o) for t, r in tickets.items()]
+        rows = dict(state.get('active', {}))
+        for other in state.get('deferred', {}).values():
+            rows.update(other.get('active') or {})
+        seen = [liveness(t, r, o, rows) for t, r in tickets.items()]
         if 'silent' in seen:                 # each worker is judged: a live one hides nobody
             dead = [t for t, v in zip(tickets, seen) if v == 'silent']
             return 'Dropped', ('open past the budget with no progress: ' + ', '.join(dead)), tickets
@@ -459,7 +509,6 @@ def audit(o, ask=None, hashing=None):
     w = Witnesses(hashing)
     found = events(state, report, o.get('gate_notes') or {})
     active, held = state.get('active', {}), state.get('deferred', {})
-    o['beats'] = dict({t: r['beat'] for t, r in active.items() if r.get('beat')}, **o['beats'])
     edited = [e for e in found if e['kind'] in ('gate edited', 'test edited')]
     stuck = {(h.get('feature'), h.get('test')) for h in (report or {}).get('heals', [])
              if h.get('status') != 'healed'}
@@ -827,14 +876,10 @@ def audit(o, ask=None, hashing=None):
     edges = (o.get('manifest') or {}).get('crossings', [])
     accepted = state.get('accepted', {})
     bad = {epoch_of(lane_of(f['gate'])) for f in flagged}
-    stale = {a for f in flagged for a in accepted
-             if lane_of(a) == lane_of(f['gate']) and a >= f['gate']}
-    fed = set()
-    for name in bad | ({epoch} if epoch else set()):
-        ends = next((e for e in edges if e.get('id') == name), None)
-        start = {ends['from'], ends['to']} if ends else {name}
-        fed |= downstream(start, edges) | ({ends['to']} if ends else set())
-    stale |= {a for a in accepted if epoch_of(lane_of(a)) in fed}
+    cards = (o.get('manifest') or {}).get('cards') or sorted(
+        {scope_of(a)[1] for a in accepted if scope_of(a)[0] == 'card'}
+        | {e[end] for e in edges for end in ('from', 'to')})
+    stale, fed = reopened(bad | ({epoch} if epoch else set()), cards, edges, accepted)
     if chosen and chosen['address'] in accepted:
         stale.add(chosen['address'])
     record['dependent_claims_to_reopen'] = sorted(stale)
