@@ -146,7 +146,7 @@ Says nothing a worker needs.
 ## II. Rules
 
 TY-R01 • Root • TY-P01 TY-P03. Join it.
-TY-R02 • Import • TY-P01 to TY-P03. Apply uberspec 7.3 R05 and P21 (closure).
+TY-R02 • Import • TY-P01 to TY-P03. Apply uberspec 1.2 R05 and P21 (closure).
 TY-R03 • Frozen rows • TY-P02. Use the table.
 
 | Case | Total |
@@ -166,7 +166,7 @@ TY-R03 • Frozen rows • TY-P02. Use the table.
 - Everything is UTF-8.
 '''
 
-OTHER = '''# Other • 7.3
+OTHER = '''# Other • 1.2
 
 R05 • Spool • P21. Spool it.
 R06 • Unused • P21. Never cited.

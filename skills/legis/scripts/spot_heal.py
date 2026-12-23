@@ -2,8 +2,8 @@
 
 Plain code except one `propose` call per round (and one `pick` when code cannot name the node).
 Python and TypeScript. The patch replaces one function or method; tests are never written.
-Follows Prime Gods R42 (one writable field, stop on repetition, defer on exhaustion), R94 (no
-repeated state), P34 (every attempt kept) and P27 (parser or compiler diagnostics locate).
+One writable field per repair, stop on repetition, defer on exhaustion, keep every attempt, and
+locate with parser or compiler diagnostics.
 
 usage: spot_heal.py ROOT --failing CMD --suite CMD --tests PATH... --propose CMD
                     [--readers CMD] [--pick CMD] [--node FILE::NAME] [--cap 3] [--record FILE]

@@ -177,6 +177,20 @@ class Report(unittest.TestCase):
         self.assertTrue(all(c['key'] for c in found['canaries']))
         self.assertIn('Canaries (2)', (self.dir/'out/report.md').read_text())
 
+    def test_workspace_files_sit_above_the_tests_and_a_red_names_its_source_line(self):
+        self.feature('w', 'words', 'word', 'def word():\n    raise ValueError("boom")\n',
+                     [('w', 'self.assertEqual(word(), (HERE.parent/"note.txt").read_text())')])
+        path = self.dir/'w/tests/test_words.py'
+        path.write_text('from pathlib import Path\nHERE = Path(__file__).parent\n'
+                        + path.read_text())
+        self.write(self.dir/'space/note.txt', 'ok')
+        self.plan.update(edges=[])
+        self.plan['features'][0]['workspace'] = str(self.dir/'space')
+        [row] = self.run_report(propose=False)['rows']
+        self.assertEqual((row['file'], row['line']), ('toy/words.py', 2))
+        (self.dir/'w/src/toy/words.py').write_text('def word():\n    return "ok"\n')
+        self.assertTrue(self.run_report(propose=False)['green'])
+
 
 if __name__ == '__main__':
     unittest.main()

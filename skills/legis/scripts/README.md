@@ -14,6 +14,7 @@ package; TypeScript work needs `TYPESCRIPT`, the installed `typescript` package.
 | `run_suite.py` | Suite run and blank run, Python and TypeScript | `run_suite.py SUITE SOURCE MODULE...` | suite, source | cases, verdict | `horus.run_suite` |
 | `spot_heal.py` | One-function repair loop | `spot_heal.py ROOT --failing CMD ...` | source, tests | patched file, record | `horus.flash` |
 | `report.py` | Runs every feature's tests, the wiring checks and the root suite; one report; heals only reds | `report.py PLAN.json --out DIR [--freeze] [--propose CMD] [--correct CMD]` | plan, tests, source | `report.json`, `report.md`, healed source | after the last code write, and any time |
+| `contracts_gen.py` | Writes the Shared types and Typed ports tables as Python and TypeScript contracts | `contracts_gen.py SPEC.md OUTDIR` | spec | `OUTDIR/contracts/` | before the first code dispatch |
 | `ts_nodes.mjs` | TypeScript parser half | used by the two above | `.ts` | outline, blank | |
 | `work_queue.py` | Queue between a run and its workers | `work_queue.py Q list`, `finish ID:TOKENS` | requests | replies | the host |
 | `export.py` | Ledger and Canary matrix | `export.py PACKAGE SESSION OUT` | session folder | JSON | after a run |

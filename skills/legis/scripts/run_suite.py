@@ -89,8 +89,9 @@ def blank_typescript(path):
 def typescript_cases(suite_dir, source, timeout=None):
     """node --test over the suite, beside the source as ../src."""
     tests = source.parent/'tests'
-    shutil.copytree(suite_dir, tests)
-    (source.parent/'package.json').write_text('{"type": "module"}')
+    shutil.copytree(suite_dir, tests, dirs_exist_ok=True)
+    if not (source.parent/'package.json').exists():
+        (source.parent/'package.json').write_text('{"type": "module"}')
     files = [str(p) for p in sorted(tests.rglob('*.test.ts'))]
     try:
         done = subprocess.run(['node', '--experimental-strip-types', '--no-warnings', '--test',
@@ -129,13 +130,17 @@ def typescript_cases(suite_dir, source, timeout=None):
     return rows
 
 
-def run(suite_dir, source_dir, modules, blank=False, timeout=None):
+def run(suite_dir, source_dir, modules, blank=False, timeout=None, workspace=None):
     """The case list for one phase: the feature as written, or with its modules blanked."""
     with tempfile.TemporaryDirectory() as scratch:
         typed = any(Path(suite_dir).rglob('*.test.ts'))
-        copy = Path(scratch)/('src' if typed else 'source')
-        shutil.copytree(source_dir, copy,
-                        ignore=shutil.ignore_patterns('__pycache__', 'node_modules'))
+        skip = shutil.ignore_patterns('__pycache__', 'node_modules')
+        scratch = Path(scratch).resolve()
+        if workspace:
+            # Files the tests read from the folder above them, laid beside the source.
+            shutil.copytree(workspace, scratch, ignore=skip, dirs_exist_ok=True)
+        copy = scratch/('src' if typed else 'source')
+        shutil.copytree(source_dir, copy, ignore=skip, dirs_exist_ok=bool(workspace))
         if blank:
             if not modules:
                 raise ValueError('no module to blank')
@@ -148,6 +153,9 @@ def run(suite_dir, source_dir, modules, blank=False, timeout=None):
                     continue
                 tree = Blank().visit(ast.parse(path.read_text()))
                 path.write_text(ast.unparse(ast.fix_missing_locations(tree)) + '\n')
+        if workspace and not typed:
+            shutil.copytree(suite_dir, scratch/'tests', ignore=skip, dirs_exist_ok=True)
+            suite_dir = scratch/'tests'
         return (typescript_cases if typed else cases)(suite_dir, copy, timeout)
 
 

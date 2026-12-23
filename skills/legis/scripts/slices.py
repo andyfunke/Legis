@@ -4,7 +4,7 @@ Plain code, no model call. Reads markdown: rule lines 'R07 • Title • names',
 prose between them. Relevance comes from table headings (Epoch, Producer, Consumer, Command,
 Epochs, Rules, Row) and from names that one piece uses and another defines.
 
-Rule ids may carry a prefix ('TA-R07 • Title • TA-P01 to TA-P03. ...'). In such a spec a bare
+Rule ids may carry a prefix ('XX-R07 • Title • XX-P01 to XX-P03. ...'). In such a spec a bare
 R07 or P14 cites another specification: name it with --cite, and only the cited rules and rows
 are stored and sent. A prerequisite is an epoch name or its number.
 
@@ -108,7 +108,7 @@ def prefixed(pieces):
 
 
 def expand(text):
-    """'TA-P01 to TA-P03' names every epoch in the range."""
+    """'XX-P01 to XX-P03' names every epoch in the range."""
     def every(m):
         width = len(m[2])
         return ' '.join(f'{m[1]}{n:0{width}}' for n in range(int(m[2]), int(m[3]) + 1))

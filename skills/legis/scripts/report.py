@@ -15,11 +15,13 @@ PLAN "edits": [{"file": PATH, "by": NAME, "step": STEP}] and from this script's 
 otherwise it reads "unrecorded". With the Canary Patron beside Legis, each is also written to
 DIR/canary.sqlite as an expected read that did not match or did not happen.
 
-PLAN.json: {"features": [{"name": "TA-P01", "tests": DIR, "source": [DIR, ...],
-            "modules": ["pkg/x.py"], "after": [NAME], "spec": SLICE_FILE, "keys": [KEY]}],
+PLAN.json: {"features": [{"name": NAME, "tests": DIR, "source": [DIR, ...],
+            "modules": ["pkg/x.py"], "after": [NAME], "spec": SLICE_FILE, "keys": [KEY], "workspace": DIR}],
             "edges": [[FROM, TO]], "advisories": [...]}
 The root suite is a feature too (name it ROOT). `source` is overlaid in order, the feature's own
 folder last. Each edge is checked by importing both ends' modules together.
+"workspace" is optional: its contents are laid in the temporary root beside source/ (src/ for
+TypeScript) and tests/, for files the tests read from the folder above them. It is never healed.
 
 --propose reads a spot_heal packet and prints {"patches": [...]}.
 --correct is asked about a red that healing left red. It must be a worker other than the code
@@ -92,9 +94,10 @@ def key(path):
 def place(case, work, feature):
     """The innermost frame in the product, else in the tests."""
     for name, line in reversed(case.get('frames') or []):
-        path = Path(name)
-        if work in path.parents:
-            return path.relative_to(work).as_posix(), line
+        parts = Path(name).parts                      # the runner's own copy of the source
+        for i, part in reversed(list(enumerate(parts))):
+            if part in ('source', 'src') and (work/Path(*parts[i + 1:])).is_file():
+                return Path(*parts[i + 1:]).as_posix(), line
     for name, line in reversed(case.get('frames') or []):
         if Path(name).name.startswith('test') or '.test.' in name:
             return Path(name).name, line
@@ -119,9 +122,11 @@ def check(feature):
         if missing or not feature['modules']:
             why = 'no module written: ' + ', '.join(missing) if missing else 'no module named'
             return [row(t, 'not_run', p, why) for t, p in known.items()]
-        normal = run_suite.run(tests, work, feature['modules'], timeout=TIMEOUT)
+        space = feature.get('workspace')
+        normal = run_suite.run(tests, work, feature['modules'], timeout=TIMEOUT, workspace=space)
         try:
-            blank = run_suite.run(tests, work, feature['modules'], blank=True, timeout=TIMEOUT)
+            blank = run_suite.run(tests, work, feature['modules'], blank=True, timeout=TIMEOUT,
+                                  workspace=space)
         except (SyntaxError, ValueError) as error:
             blank = []
             if not any(c['result'] == 'failed' for c in normal):
@@ -209,8 +214,10 @@ def heal_one(feature, rows, row, options):
     """Spot heal one red on a throwaway copy; a passing patch goes back to the source folder."""
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)/'work'
+        if feature.get('workspace'):
+            shutil.copytree(feature['workspace'], work, ignore=SKIP)
         overlay(feature['source'], work/'src')
-        shutil.copytree(feature['tests'], work/'tests', ignore=SKIP)
+        shutil.copytree(feature['tests'], work/'tests', ignore=SKIP, dirs_exist_ok=True)
         green = [r['test'] for r in rows
                  if r['feature'] == feature['name'] and r['status'] == 'green']
         found = declared(feature['tests']).get(row['test'])
@@ -234,9 +241,12 @@ def heal_one(feature, rows, row, options):
                                 pick=options.pick, cap=options.cap, test=source)
         if result['status'] == 'healed':
             relative = result['node'].split('::')[0].removeprefix('src/')
-            owner = next(s for s in reversed(feature['source'])
-                         if (Path(s)/relative).is_file())
-            (Path(owner)/relative).write_bytes((work/'src'/relative).read_bytes())
+            owner = next((s for s in reversed(feature['source'])
+                          if (Path(s)/relative).is_file()), None)
+            if owner:
+                (Path(owner)/relative).write_bytes((work/'src'/relative).read_bytes())
+            else:
+                result.update(status='set_aside', why='the node is not in a source folder')
     return result
 
 
@@ -311,7 +321,8 @@ def correct(feature, row, options):
             trial = Path(temp)/'tests'
             shutil.copytree(feature['tests'], trial, ignore=SKIP)
             (trial/path.relative_to(feature['tests'])).write_text(after, encoding='utf-8')
-            blank = run_suite.run(trial, work, feature['modules'], blank=True, timeout=TIMEOUT)
+            blank = run_suite.run(trial, work, feature['modules'], blank=True, timeout=TIMEOUT,
+                                  workspace=feature.get('workspace'))
             if {c['id']: c['result'] for c in blank}.get(row['test']) != 'failed':
                 why = 'passes with the module blanked'
     change = dict(feature=feature['name'], test=row['test'], taken=not why, why=why,
