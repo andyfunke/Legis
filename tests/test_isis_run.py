@@ -132,7 +132,7 @@ class Rail(Base):
         with self.assertRaises(isis.Held) as held:
             isis.run(dirty)
         self.assertEqual(held.exception.record['cause'], 'dirty-or-missing-base')
-        self.assertEqual(len(self.host.mail_get()), 1)
+        self.assertEqual(len(self.host.state['mail']), 1)
 
     def test_t12_a_delivers_without_calling_lovelace(self):
         ctx = self.ctx()
@@ -192,7 +192,7 @@ class Heal(Base):
         self.assertEqual(self.host.isis_latest('isis/label', ctx.patch)[0]['label'], 'isis/unjudged')
         self.assertEqual(S.git(self.repo, 'rev-parse', 'main'), self.base)
         self.assertEqual(S.git(self.repo, 'branch', '--list', 'isis/*'), '')
-        mail = self.host.mail_get()
+        mail = self.host.state['mail']
         self.assertEqual(len(mail), 1)
         self.assertEqual(mail[0]['kind'], 'isis')
         self.assertTrue(self.host.isis_history('isis.refuted', ctx.patch))
