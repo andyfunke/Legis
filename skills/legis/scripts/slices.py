@@ -266,8 +266,9 @@ def manifest(text, commission, authority='v1', execution='e1'):
     cards = epochs_of(pieces)
     edges = []
     for p in pieces:
-        if p['kind'] == 'row' and p['row'][0] in cards and p['columns'][0] == 'Epoch':
-            before = next(c for c in p['row'] if ' ~ ' in c).split(' ~ ')[0]
+        contract = next((c for c in p.get('row', []) if ' ~ ' in c), None)
+        if p['kind'] == 'row' and p['row'][0] in cards and p['columns'][0] == 'Epoch' and contract:
+            before = contract.split(' ~ ')[0]
             edges += [(name, p['row'][0]) for name in re.split(r'[,\s]+', before) if name in cards]
     return dict(commission=commission, authority=authority, execution=execution, cards=cards,
                 crossings=[dict(id=f'{a}:{b}', **{'from': a, 'to': b}) for a, b in edges])

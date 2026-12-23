@@ -94,6 +94,11 @@ class Slices(unittest.TestCase):
         for name in ('maker', 'painter', 'ROOT'):
             self.assertLess(len(self.text(name)), len(SPEC))
 
+    def test_the_manifest_comes_from_the_epoch_table(self):
+        found = slices.manifest(SPEC, 'toy')
+        self.assertEqual(found['cards'], ['maker', 'painter'])
+        self.assertEqual([c['id'] for c in found['crossings']], ['maker:painter'])
+
     def test_a_removed_rule_stops_dispatch(self):
         index = self.admit(SPEC.replace('R02 • Order • all epochs. Keep order.\n', ''))
         self.assertIn('missing rule R02', index['gaps'])

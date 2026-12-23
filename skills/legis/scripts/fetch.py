@@ -17,18 +17,21 @@ def fetch(lock, package, mirror=None):
     problems, package = [], Path(package).resolve()
     with tempfile.TemporaryDirectory() as scratch:
         for name, module in json.loads(Path(lock).read_text())['skills'].items():
-            url = module['repo']
-            url = url if '://' in url else f'https://github.com/{url}'
-            repo = url.rstrip('/').rsplit('/', 1)[1]
-            clone = Path(mirror)/repo if mirror else Path(scratch)/repo
-
-            def git(*args, clone=clone):
-                return subprocess.run(['git', '-C', str(clone), *args], capture_output=True)
-
-            if not mirror and not clone.exists():
-                subprocess.run(['git', 'init', '-q', str(clone)], check=True)
-                git('remote', 'add', 'origin', url)
             for relative, item in module['files'].items():
+                # A file may come from another repository than the rest of its Patron.
+                url = item.get('repo') or module['repo']
+                if '/' not in url:
+                    url = module['repo'].rsplit('/', 1)[0] + '/' + url
+                url = url if '://' in url else f'https://github.com/{url}'
+                repo = url.rstrip('/').rsplit('/', 1)[1]
+                clone = Path(mirror)/repo if mirror else Path(scratch)/repo
+
+                def git(*args, clone=clone):
+                    return subprocess.run(['git', '-C', str(clone), *args], capture_output=True)
+
+                if not mirror and not clone.exists():
+                    subprocess.run(['git', 'init', '-q', str(clone)], check=True)
+                    git('remote', 'add', 'origin', url)
                 commit = item.get('git_commit') or item.get('commit') or module['commit']
                 if not mirror and git('cat-file', '-e', commit).returncode:
                     git('fetch', '-q', '--depth', '1', 'origin', commit)
