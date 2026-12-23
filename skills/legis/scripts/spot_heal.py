@@ -300,12 +300,12 @@ def link_modules(root, work):
         (Path(work)/'node_modules').symlink_to(modules.resolve())
 
 
-def packet(source, key, output, failed):
+def packet(source, key, output, failed, test=None):
     rel, node = source.node(key)
     short = node['name'].split('.')[-1]
     callees = [k for k in source.all() if k != key and k.split('::')[1].split('.')[-1] in node['calls']]
     readers = [k for k in source.all() if k != key and short in source.node(k)[1]['calls']]
-    return dict(language='python' if rel.endswith('.py') else 'typescript', node=key,
+    return dict(**({'test': test} if test else {}), language='python' if rel.endswith('.py') else 'typescript', node=key,
                 source=source.text(key), failure=output[-2000:],
                 callees={k: source.text(k) for k in callees},
                 readers={k: source.text(k) for k in readers},
@@ -314,7 +314,8 @@ def packet(source, key, output, failed):
                      'function, nothing else.')
 
 
-def heal(root, failing, suite, tests, propose, readers=None, pick=None, node=None, cap=3):
+def heal(root, failing, suite, tests, propose, readers=None, pick=None, node=None, cap=3,
+         test=None):
     root = Path(root).resolve()
     record = dict(rounds=[], status=None, node=None)
     source = Source(root, tests)
@@ -337,7 +338,7 @@ def heal(root, failing, suite, tests, propose, readers=None, pick=None, node=Non
         [('reader suite', readers)] if readers else [])
     failed = []
     for number in range(1, cap + 1):
-        request = packet(source, key, output, failed)
+        request = packet(source, key, output, failed, test)
         code, out, err = command(propose, root, stdin=json.dumps(request), timeout=600)
         try:
             patches = json.loads(out)['patches'] if code == 0 else None

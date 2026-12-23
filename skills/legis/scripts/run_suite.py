@@ -20,22 +20,27 @@ import tempfile
 from pathlib import Path
 
 CHILD = r'''
-import json, sys, unittest
+import json, sys, traceback, unittest
 
 class Cases(unittest.TextTestResult):
     rows = {}
-    def mark(self, test, result):
+    why = {}
+    def mark(self, test, result, err=None):
         name = test.id()
         if self.rows.get(name) != 'failed':
             self.rows[name] = result
+        if err and name not in self.why:
+            frames = traceback.extract_tb(err[2])
+            self.why[name] = dict(error=''.join(traceback.format_exception_only(*err[:2]))[-600:],
+                                     frames=[[f.filename, f.lineno] for f in frames])
     def addSuccess(self, test): self.mark(test, 'passed')
-    def addFailure(self, test, err): self.mark(test, 'failed')
-    def addError(self, test, err): self.mark(test, 'failed')
+    def addFailure(self, test, err): self.mark(test, 'failed', err)
+    def addError(self, test, err): self.mark(test, 'failed', err)
     def addSkip(self, test, reason): self.mark(test, 'skipped')
     def addExpectedFailure(self, test, err): self.mark(test, 'skipped')
     def addUnexpectedSuccess(self, test): self.mark(test, 'failed')
     def addSubTest(self, test, subtest, err):
-        if err: self.mark(test, 'failed')
+        if err: self.mark(test, 'failed', err)
 
 suite_dir, source_dir, out = sys.argv[1:4]
 sys.path.insert(0, source_dir)
@@ -43,7 +48,7 @@ tests = unittest.TestLoader().discover(suite_dir, top_level_dir=suite_dir)
 runner = unittest.TextTestRunner(stream=sys.stderr, resultclass=Cases)
 runner.run(tests)
 with open(out, 'w') as handle:
-    json.dump(Cases.rows, handle)
+    json.dump(dict(rows=Cases.rows, why=Cases.why), handle)
 '''
 
 
@@ -68,7 +73,9 @@ def cases(suite_dir, source_dir, timeout=None):
             return []
         if not out.exists():
             return []
-        return [dict(id=k, result=v) for k, v in sorted(json.loads(out.read_text()).items())]
+        found = json.loads(out.read_text())
+        return [dict(found['why'].get(k, {}), id=k, result=v)
+                for k, v in sorted(found['rows'].items())]
 
 
 def blank_typescript(path):
