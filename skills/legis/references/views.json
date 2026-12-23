@@ -10,7 +10,7 @@
   {"name": "Supergit", "prefix": "supergit", "does": "Gives each piece a stable key and a content hash so it can be found, traced and checked."},
   {"name": "Legis", "prefix": "legis", "does": "Splits the specification into slices and compiles the ordered steps. Shared scripts live here."},
   {"name": "Horus", "prefix": "horus", "does": "Sends each step to a worker with only its slice, takes the result back and routes repairs to the owner."},
-  {"name": "Ada (Lovelace)", "prefix": "ada", "does": "Picks the one next move when a step settles or is held."},
+  {"name": "Lovelace", "prefix": "ada", "does": "Picks the one next move when a step settles or is held."},
   {"name": "Hecate", "prefix": "hecate", "does": "Enumerates: expands to what should be there and reduces what should not. In a build she only lists test cases."},
   {"name": "Jacquard", "prefix": "jacquard", "does": "States what would count as the promise being kept, before anyone builds it."},
   {"name": "Megistus", "prefix": "megistus", "does": "Turns specification into tests and then code, and makes the six judgments, up and down."},

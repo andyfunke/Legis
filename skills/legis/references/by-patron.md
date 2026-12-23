@@ -79,7 +79,7 @@ Sends each step to a worker with only its slice, takes the result back and route
 - out allowed `book:b0329ae75e97c97b11a9` to horus.heal.ruling `book:e59440c212ea1f58e746`
 - out mail `book:8ec3649af03abb9829a6` to owner, host
 
-## Ada (Lovelace)
+## Lovelace
 
 Picks the one next move when a step settles or is held.
 
