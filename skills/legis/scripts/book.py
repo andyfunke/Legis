@@ -115,6 +115,73 @@ def cut(path, wanted, hashing=None):
     return f'<!-- begin {reference} -->\n{texts[reference]}\n<!-- end {key} -->\n'
 
 
+def pages(book, views):
+    """{file name: text} for the two views. They name entries by key and copy none of them."""
+    _, nodes, _ = load(book)
+    views = json.loads(Path(views).read_text(encoding='utf-8'))
+    key = {r: f"`{r.partition('@')[0]}`" for r in nodes}
+    of = lambda kind: [(r, n) for r, n in nodes.items() if n['kind'] == kind]
+    ops = {n['name']: r for r, n in of('op')}
+    edges = [n for _, n in of('edge')]
+    apart = {item['operator']: item['is'] for item in views['not_patrons']}
+
+    def operator(name, level):
+        lines = [f"\n{level} {name} {key[ops[name]]}\n"]
+        for kind, side, far, arrow in (('in', 'to', 'from', 'from'), ('out', 'from', 'to', 'to')):
+            for reference, node in of(kind):
+                if node['op'] != name:
+                    continue
+                others = [f"{nodes[e[far]]['name']} {key[e[far]]}" for e in edges if e[side] == reference]
+                others += node.get('outside', [])
+                lines.append(f"- {kind} {node['name'][len(name) + 1:]} {key[reference]} "
+                             f"{arrow} {', '.join(others) or 'nobody'}")
+        return '\n'.join(lines) + '\n'
+
+    def grammar(prefix):
+        found = []
+        for reference, node in of('rule'):
+            named = {node.get('op'), *node.get('steps', []), *str(node.get('means', '')).split()}
+            if any(n in ops and n.split('.')[0] == prefix and n not in apart for n in named if n):
+                found.append(f"- {node['name']} {key[reference]}")
+        return '\nGrammar that calls it:\n\n' + '\n'.join(sorted(found)) + '\n' if found else ''
+
+    head = 'Names and keys only. Read an entry with `book.py cut book.md KEY`.\n'
+    stage = '# Operators by stage\n\n' + head
+    for group in views['stages']:
+        stage += f"\n## {group['name']}\n" + ''.join(operator(n, '###') for n in group['operators'])
+    patron = '# Operators by Patron\n\n' + head
+    for item in views['patrons']:
+        patron += f"\n## {item['name']}\n\n{item['does']}\n"
+        patron += ''.join(operator(n, '###') for g in views['stages'] for n in g['operators']
+                          if n.split('.')[0] == item['prefix'] and n not in apart)
+        patron += grammar(item['prefix'])
+    patron += '\n## Not Patrons\n'
+    for name, what in apart.items():
+        patron += f'\n{name} is {what}.\n' + operator(name, '###')
+    return {'by-stage.md': stage, 'by-patron.md': patron}
+
+
+def check_views(book, views, directory):
+    """Faults: an operator missing or repeated on a page, a key that resolves to nothing, or a
+    page that no longer matches the entries."""
+    _, nodes, _ = load(book)
+    keys_known = {r.partition('@')[0] for r in nodes}
+    ops = sorted(n['name'] for n in nodes.values() if n['kind'] == 'op')
+    faults = []
+    for name, expected in pages(book, views).items():
+        path = Path(directory)/name
+        text = path.read_text(encoding='utf-8') if path.is_file() else ''
+        if text != expected:
+            faults.append(name + ' is not what the entries give')
+        shown = sorted(re.findall(r'^### (\S+) `', text, re.M))
+        if shown != ops:
+            odd = sorted({o for o in ops + shown if shown.count(o) != 1 or o not in ops})
+            faults.append(f'{name}: not exactly once: {", ".join(odd)}')
+        faults += [f'{name}: no entry for {k}' for k in re.findall(r'`([a-z][a-z0-9_-]*:[0-9a-f]{20})`', text)
+                   if k not in keys_known]
+    return faults
+
+
 def check(directory, hashing=None):
     """(faults, gaps). A fault is a hash or reference that does not hold; a gap is a port with
     nobody on the other end."""
@@ -242,6 +309,13 @@ if __name__ == '__main__':
         print(f'{mark(*args)} entries')
     elif command == 'cut' and len(args) == 2:
         sys.stdout.write(cut(*args))
+    elif command == 'views' and len(args) == 3:
+        for name, text in pages(args[0], args[1]).items():
+            (Path(args[2])/name).write_text(text, encoding='utf-8', newline='')
+    elif command == 'check-views' and len(args) == 3:
+        faults = check_views(*args)
+        print(json.dumps(dict(faults=faults), indent=1))
+        sys.exit(1 if faults else 0)
     elif command == 'check' and len(args) == 1:
         faults, gaps = check(args[0])
         print(json.dumps(dict(nodes=len(load(args[0])[1]), faults=faults, gaps=gaps), indent=1))

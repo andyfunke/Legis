@@ -1,0 +1,27 @@
+{
+ "stages": [
+  {"name": "Set up", "operators": ["chiron.install", "supergit.mint", "supergit.scan", "supergit.trace", "supergit.complete", "legis.admit", "legis.compile"]},
+  {"name": "Run", "operators": ["horus.dispatch", "ada.checkpoint", "horus.run_suite", "horus.spot_heal", "horus.heal", "horus.audit_ruling"]},
+  {"name": "Make", "operators": ["hecate.enumerate", "hecate.expand", "hecate.reduce", "hecate.up", "hecate.down", "jacquard.rubric", "megistus.testgen", "megistus.lower", "megistus.up", "megistus.down", "megistus.judge", "megistus.repair", "janus.compare"]},
+  {"name": "Watch and diagnose", "operators": ["canary.observe", "reaper.inquire", "ariadne.audit", "examiner.independent"]}
+ ],
+ "patrons": [
+  {"name": "Chiron", "prefix": "chiron", "does": "Installs the constellation and checks every Patron is the pinned version before anything runs."},
+  {"name": "Supergit", "prefix": "supergit", "does": "Gives each piece a stable key and a content hash so it can be found, traced and checked."},
+  {"name": "Legis", "prefix": "legis", "does": "Splits the specification into slices and compiles the ordered steps. Shared scripts live here."},
+  {"name": "Horus", "prefix": "horus", "does": "Sends each step to a worker with only its slice, takes the result back and routes repairs to the owner."},
+  {"name": "Ada (Lovelace)", "prefix": "ada", "does": "Picks the one next move when a step settles or is held."},
+  {"name": "Hecate", "prefix": "hecate", "does": "Enumerates: expands to what should be there and reduces what should not. In a build she only lists test cases."},
+  {"name": "Jacquard", "prefix": "jacquard", "does": "States what would count as the promise being kept, before anyone builds it."},
+  {"name": "Megistus", "prefix": "megistus", "does": "Turns specification into tests and then code, and makes the six judgments, up and down."},
+  {"name": "Janus", "prefix": "janus", "does": "Compares rival readings and finds the check that tells them apart."},
+  {"name": "Canary", "prefix": "canary", "does": "Compares what each step should have read with what it did read."},
+  {"name": "Reaper", "prefix": "reaper", "does": "Looks across the whole settled set for the earliest point it went wrong."},
+  {"name": "Ariadne", "prefix": "ariadne", "does": "Rules on a stopped run: its state, first break, cause and approval point. Never repairs."}
+ ],
+ "not_patrons": [
+  {"operator": "horus.run_suite", "is": "a script: runs every test into one central report"},
+  {"operator": "horus.spot_heal", "is": "a script: repairs only the node a red test points at"},
+  {"operator": "examiner.independent", "is": "a role: a fresh examiner who built nothing"}
+ ]
+}

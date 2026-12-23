@@ -1,5 +1,4 @@
 import json
-import json
 import os
 import sys
 import tempfile
@@ -84,6 +83,15 @@ class Book(unittest.TestCase):
         joined.write_text(joined.read_text().replace('<!-- end ', '<!-- ended ', 1), encoding='utf-8')
         with self.assertRaises(ValueError):
             book.load(joined)
+
+    def test_the_shipped_pages_list_every_operator_once_and_match_the_entries(self):
+        references = Path(__file__).resolve().parents[1]/'skills/legis/references'
+        entries = references/'book.md'
+        self.assertEqual(book.check_views(entries, references/'views.json', references), [])
+        for name in ('by-stage.md', 'by-patron.md'):
+            text = (references/name).read_text(encoding='utf-8')
+            (self.root/name).write_text(text.replace('### ada.checkpoint', '### gone', 1), encoding='utf-8')
+        self.assertTrue(book.check_views(entries, references/'views.json', self.root))
 
     def test_walk_reaches_the_piece_and_names_a_break(self):
         store = Store(self.root)
