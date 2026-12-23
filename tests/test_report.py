@@ -164,6 +164,19 @@ class Report(unittest.TestCase):
         self.assertTrue(found['green'], found)
         self.assertIn('a + b', (self.dir/'t/src/sum.ts').read_text())
 
+    def test_one_edited_frozen_test_and_one_red_raise_exactly_two_canaries(self):
+        self.green_pair(add='a - b', twice='a * 2')
+        report.freeze(self.plan, self.dir/'out')
+        path = self.dir/'b/tests/test_twice.py'
+        path.write_text(path.read_text().replace('double(2), 4', 'double(3), 6'))
+        self.plan['edits'] = [dict(file=str(path), by='judge-7', step='test_gate')]
+        found = self.run_report(propose=False)
+        got = sorted((c['kind'], c['feature'], c['by'], c['step']) for c in found['canaries'])
+        self.assertEqual(got, [('changed', 'b', 'judge-7', 'test_gate'),
+                               ('red', 'a', 'coder', 'central report')])
+        self.assertTrue(all(c['key'] for c in found['canaries']))
+        self.assertIn('Canaries (2)', (self.dir/'out/report.md').read_text())
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -4,7 +4,16 @@ Plain code. A model is called only for a red, through the commands you give, and
 that failing test, its error and the code it touches. A green run calls nothing.
 
 usage: report.py PLAN.json --out DIR [--propose CMD] [--pick CMD] [--correct CMD]
-                 [--author NAME] [--jobs 4] [--cap 3]
+                 [--author NAME] [--jobs 4] [--cap 3] [--freeze]
+
+--freeze only records the hash of every test file in DIR/frozen.json; run it once the tests are
+written and before any code. Without that file the first report takes it and says so.
+
+A Canary is raised for every red, every test missing from the run and every test file that no
+longer matches its frozen hash, with the hash key, who changed it and the step. "Who" comes from
+PLAN "edits": [{"file": PATH, "by": NAME, "step": STEP}] and from this script's own corrections;
+otherwise it reads "unrecorded". With the Canary Patron beside Legis, each is also written to
+DIR/canary.sqlite as an expected read that did not match or did not happen.
 
 PLAN.json: {"features": [{"name": "TA-P01", "tests": DIR, "source": [DIR, ...],
             "modules": ["pkg/x.py"], "after": [NAME], "spec": SLICE_FILE, "keys": [KEY]}],
@@ -25,6 +34,7 @@ loaded). Exit 0 only when every row is green, else 2.
 import argparse
 import ast
 import hashlib
+import importlib.util
 import json
 import re
 import shlex
@@ -305,6 +315,7 @@ def correct(feature, row, options):
             if {c['id']: c['result'] for c in blank}.get(row['test']) != 'failed':
                 why = 'passes with the module blanked'
     change = dict(feature=feature['name'], test=row['test'], taken=not why, why=why,
+                  file=path.relative_to(feature['tests']).as_posix(),
                   spec_key=reply.get('spec_key'), author=reply.get('author'),
                   reason=reply.get('why'))
     if not why:
@@ -353,6 +364,79 @@ def mend(plan, rows, options, record):
     return touched
 
 
+def test_files(plan):
+    """'feature/relative path' -> (path, hash) of every file under a tests folder."""
+    found = {}
+    for feature in plan['features']:
+        root = Path(feature['tests'])
+        for path in sorted(root.rglob('*')) if root.is_dir() else []:
+            if path.is_file() and '__pycache__' not in path.parts:
+                found[f"{feature['name']}/{path.relative_to(root).as_posix()}"] = (path, key(path))
+    return found
+
+
+def freeze(plan, out):
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    frozen = {name: digest for name, (_, digest) in test_files(plan).items()}
+    (out/'frozen.json').write_text(json.dumps(frozen, indent=1, sort_keys=True))
+    return frozen
+
+
+def raised(plan, seen, rows, changes, author):
+    """The Canaries: reds, tests missing from the run, and changed frozen test files."""
+    now = {(r['feature'], r['test']): r for r in rows}
+    found = {}
+    for row in seen + rows:
+        if row['status'] in ('red', 'not_run'):
+            kind = 'red' if row['status'] == 'red' else 'missing'
+            last = now.get((row['feature'], row['test']), row)
+            found.setdefault((kind, row['feature'], row['test']), dict(
+                kind=kind, feature=row['feature'], test=row['test'], key=row['key'],
+                by=author, step='central report', error=row['error'],
+                cleared=last['status'] == 'green'))
+    files, frozen = test_files(plan), plan['frozen']
+    edits = {str(Path(e['file']).resolve()): e for e in plan.get('edits', [])}
+    taken = {f"{c['feature']}/{c['file']}": c for c in changes if c['taken']}
+    for name in sorted(set(files) | set(frozen)):
+        path, digest = files.get(name, (None, None))
+        if digest == frozen.get(name):
+            continue
+        feature, file = name.split('/', 1)
+        edit = edits.get(str(path.resolve())) if path else None
+        fix = taken.get(name)
+        found['changed', feature, file] = dict(
+            kind='changed', feature=feature, test=file, key=f'{name}@{digest}',
+            was=frozen.get(name), now=digest, cleared=False,
+            by=fix['author'] if fix else edit['by'] if edit else 'unrecorded',
+            step='report correction' if fix else edit['step'] if edit else 'unrecorded')
+    return list(found.values())
+
+
+def register(canaries, out):
+    """Write each into Canary's registry: what was expected, and what was read, if anything."""
+    path = HERE.parents[1]/'canary/scripts/canary.py'
+    if not path.is_file():
+        return 'no Canary Patron beside Legis: listed in this report only'
+    spec = importlib.util.spec_from_file_location('canary', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    registry = module.Canary(out, 'central-report', 'report')
+    for c in canaries:
+        consumer = f"{c['kind']}/{c['feature']}/{c['test']}"
+        expected = (c.get('was') or 'green').encode()
+        actual = None if c['kind'] == 'missing' or c.get('now', '') is None else (
+            c.get('now') or 'red').encode()
+        registry.declare(consumer, 'frozen-test', site='report')
+        with registry.transaction() as db:
+            attempt = 1 + db.execute('SELECT COUNT(*) FROM attempts WHERE consumer=?',
+                                     (consumer,)).fetchone()[0]
+        registry.register_attempt(consumer, attempt, {'frozen-test': module.digest(expected)})
+        if actual is not None:
+            registry.observe_read(consumer, 'frozen-test', attempt, actual, site='report')
+    return 'canary.sqlite'
+
+
 def page(report):
     lines = ['# Test report', '', ' · '.join(f'{k} {v}' for k, v in report['summary'].items())
              + f" · model calls {report['model_calls']}", '',
@@ -363,6 +447,12 @@ def page(report):
         error = (r['error'] or '').strip().splitlines()[-1:] or ['']
         lines.append(f"| {r['feature']} | {r['test']} | {r['status']} | {where} | "
                      f"{error[0][:160].replace('|', '/')} |")
+    if report['canaries']:
+        lines += ['', f"## Canaries ({len(report['canaries'])})", '',
+                  '| Kind | Feature | Test or file | Key | By | Step | Cleared |',
+                  '|---|---|---|---|---|---|---|']
+        lines += [f"| {c['kind']} | {c['feature']} | {c['test']} | {c['key']} | {c['by']} | "
+                  f"{c['step']} | {'yes' if c['cleared'] else 'no'} |" for c in report['canaries']]
     for title, items in (('Test corrections', report['changes']),
                          ('Heals', report['heals']), ('Advisories', report['advisories'])):
         if items:
@@ -374,7 +464,13 @@ def page(report):
 
 def report(plan, out, options):
     record = dict(model_calls=0, heals=[], changes=[])
+    out = Path(out)
+    baseline = out/'frozen.json'
+    taken_now = not baseline.is_file()
+    frozen = freeze(plan, out) if taken_now else json.loads(baseline.read_text())
+    plan = dict(plan, frozen=frozen)
     rows = run_all(plan, options.jobs)
+    seen = list(rows)
     if options.propose and any(r['status'] == 'red' for r in rows):
         touched = mend(plan, rows, options, record)
         if touched:
@@ -386,8 +482,9 @@ def report(plan, out, options):
                for s in ('green', 'red', 'hollow', 'not_run')}
     result = dict(rows=rows, summary=summary, green=bool(rows) and summary['green'] == len(rows),
                   advisories=plan.get('advisories', []), **record)
-    out = Path(out)
-    out.mkdir(parents=True, exist_ok=True)
+    result['canaries'] = raised(plan, seen, rows, record['changes'], options.author)
+    result['canary_registry'] = register(result['canaries'], out)
+    result['frozen'] = 'taken by this run' if taken_now else 'frozen.json'
     (out/'report.json').write_text(json.dumps(result, indent=1, sort_keys=True))
     (out/'report.md').write_text(page(result))
     return result
@@ -403,9 +500,15 @@ def main(argv=None):
     parser.add_argument('--author', default='code author')
     parser.add_argument('--jobs', type=int, default=4)
     parser.add_argument('--cap', type=int, default=3)
+    parser.add_argument('--freeze', action='store_true')
     options = parser.parse_args(argv)
-    result = report(json.loads(Path(options.plan).read_text()), options.out, options)
-    print(json.dumps(dict(result['summary'], model_calls=result['model_calls'],
+    plan = json.loads(Path(options.plan).read_text())
+    if options.freeze:
+        print(json.dumps(dict(frozen=len(freeze(plan, options.out)))))
+        return 0
+    result = report(plan, options.out, options)
+    print(json.dumps(dict(result['summary'], canaries=len(result['canaries']),
+                          model_calls=result['model_calls'],
                           report=str(Path(options.out)/'report.md'))))
     return 0 if result['green'] else 2
 
