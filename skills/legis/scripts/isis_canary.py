@@ -50,10 +50,13 @@ def used(root, file, name):
     return False
 
 
-def still_present(root, name):
-    return [(isis_find.rel(root, p), i + 1) for p in isis_find.files(root) if p.is_file() and p.suffix in
-            (".py", ".md", ".cfg", ".txt", ".json") and "tests" not in p.relative_to(root).parts
-            for i, row in enumerate(p.read_text().splitlines()) if isis_find.word(name, row)]
+def still_present(root, name, file):
+    """(file, line) of every use of `name` in the seam's own file. Each reader is a seam of its own file,
+    so every other file is checked by its own placement."""
+    path = Path(root) / file
+    if not path.is_file():
+        return []
+    return [(file, i + 1) for i, row in enumerate(path.read_text().splitlines()) if isis_find.word(name, row)]
 
 
 def observe(roster_list, root, tombstone_ok=()):
@@ -63,7 +66,7 @@ def observe(roster_list, root, tombstone_ok=()):
         if item["expect"] == "read" and not used(root, item["file"], item["name"]):
             missing.append(label)
         elif item["expect"] == "absent":
-            left = still_present(root, item["name"])
+            left = still_present(root, item["name"], item["file"])
             if left and item["unknown"]:
                 unknown.append(label)
             elif left:

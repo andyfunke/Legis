@@ -247,6 +247,14 @@ def counters_of(ctx):
 
 
 class Limits(Base):
+    def test_born_verdicts_gate_the_new_tests(self):
+        ctx = self.ctx(born=lambda work, files, tomb: {'test_c1_text.AddRejects.test_c1_empty_text_is_rejected': 'passes_wrong'})
+        with self.assertRaises(isis.Held) as caught:
+            self.deliver(ctx)
+        self.assertEqual(caught.exception.record['cause'], 'bad-test')
+        ok = self.ctx(born=lambda work, files, tomb: {t: 'BORN_RED' for t in ['x']})
+        self.assertEqual(self.deliver(ok)['counts']['red'], 0)
+
     def test_t8_a_worker_that_fails_four_times_holds_on_the_fourth(self):
         calls = []
 

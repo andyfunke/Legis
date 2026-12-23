@@ -122,10 +122,11 @@ def sha(text):
 
 class Ctx:
     def __init__(self, repo, base, request, host, workers, spec=None, coach=None, runner=None,
-                 tombstone=None, open_pr=None):
+                 tombstone=None, open_pr=None, born=None):
         self.repo, self.base, self.request, self.spec = str(repo), base, request, spec
         self.host, self.workers = host, workers
         self.coach, self.runner, self.tombstone, self.open_pr = coach, runner, tombstone, open_pr
+        self.born = born            # born.py screen of the new tests: born(work, files, tombstone_files) -> {test: verdict}
         host.isis_repo = str(repo)
         self.knot = self.report = self.branch = self.tip = self.pin = None
         self.step, self.station, self.evidence = None, None, []
@@ -503,7 +504,11 @@ def I6(ctx, pin, base, rubric, claims):
         for ident, status in new.items():
             if status == 'green':
                 raise Refused(f'bad-test: {ident} is green at base')
-        if files:
+        if ctx.born:
+            for ident, verdict in ctx.born(work, files, tomb).items():
+                if verdict not in ('BORN_RED', 'BORN_GREEN'):
+                    raise Refused(f'bad-test: {ident} is {verdict}')
+        if files and not ctx.born:
             blank = blank_copy(ctx, work)
             try:
                 hollow = (ctx.runner or run_tests)(blank / 'w')
@@ -663,13 +668,25 @@ def I10(ctx, scope, cand):
             if move and move['kind'] == 'remove' and seam['status'] == K.TIED and (
                     scope is None or move['id'] in scope['moves']):
                 knot = (ctx.tombstone or tombstone_stub)(ctx, knot, matrix, seam)
+                set_knot(ctx, knot)
         set_knot(ctx, knot)
     record(ctx, f"isis/matrix/{(scope or {'id': 'all'})['id']}", ctx.patch, matrix)
     return matrix, ctx.knot
 
 
 def tombstone_stub(ctx, knot, matrix, seam):
-    raise Stop('open-seam', 'the Canary tombstone is not built')       # replaced at build step 7
+    """The removal record of one seam: its old bytes by hash, the FORBID row's test, and the readers it had.
+    The matrix is clean, so the old name is absent where the seam was; the tombstone tests prove it for the
+    whole tree when they run (I11). Code only. Needs a FORBID row for the name, else the seam stays TIED and
+    `knot.close` holds with open-seam."""
+    name = (seam.get('symbol') or '').split('.')[-1]
+    row = next((r for r in ctx.rubric.get('forbid', []) if r['name'] == name), None)
+    if row is None or not matrix['clean']:
+        raise Stop('open-seam', f'no FORBID row for {name}')
+    old = ctx.host.put('tombstone', dict(file=seam['file'], span=seam['span'], before=seam.get('before')))
+    readers = [s['id'] for s in knot['seams'] if s.get('symbol') == seam.get('symbol') and s['id'] != seam['id']]
+    return K.tombstone(knot, seam['id'], seam.get('before') or sha(seam['file']), old['sha256'],
+                       f'{name} removed', readers, 'canary matrix clean', tomb_ids(row['id'])[0])
 
 
 def I11(ctx, scope, cand, matrix, base, rubric):
