@@ -142,7 +142,7 @@ def liveness(ticket, row, o, rows=None):
         return 'returned'
     if row.get('silent'):
         return 'silent'
-    beat = o['beats'].get(ticket) or row.get('heard')
+    beat = o['beats'].get(ticket, row.get('heard'))
     if beat is None:                         # no activity yet: from dispatch, or from its turn
         start = row.get('sent')
         for name in row.get('ahead') or []:
@@ -154,9 +154,9 @@ def liveness(ticket, row, o, rows=None):
             elif liveness(name, other, o, rows) == 'live':
                 return 'live'                # queued behind a worker: not timed
             else:                            # the first whole second it counted as silent
-                last = other.get('heard') or other.get('sent')
-                end = last and last + (other.get('limit') or o['budget']) + 1
-            if end and start is not None:
+                last = other.get('heard', other.get('sent'))
+                end = None if last is None else last + (other.get('limit') or o['budget']) + 1
+            if end is not None and start is not None:
                 start = max(start, end)
         beat = start
     if beat is None:
