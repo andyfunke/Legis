@@ -82,7 +82,8 @@ def tie(scratch, knot, scope=None, later_moves=(), tests_by_move=None, allowed=(
                 if left:
                     reasons[move["id"]] = "reader:%s:%s" % left[0]
             elif move["kind"] == "add" and not readers(scratch, name):
-                later = any(target in lm["targets"] or any(name in t for t in lm["targets"]) for lm in later_moves)
+                later = any(target in lm["targets"] or any(name in t for t in lm["targets"]) or
+                            lm["kind"] in ("interpolate", "rewire") for lm in later_moves)
                 if later or any(m["id"] != move["id"] and m["kind"] != "add" for m in moves):
                     pending.add(move["id"])
                 else:
@@ -103,4 +104,17 @@ def tie(scratch, knot, scope=None, later_moves=(), tests_by_move=None, allowed=(
                 file = scratch / seam["file"]
                 after = sha(file.read_text()) if file.exists() else None
                 knot = K.tie(knot, sid, seam.get("before"), after)
+    for seam in [x for x in knot["seams"] if x.get("keep") and x["status"] == K.OPEN]:
+        file = scratch / seam["file"]                 # a KEEP seam nothing changes: tied when its file still parses
+        text = file.read_text() if file.exists() else None
+        if text is not None and (file.suffix != ".py" or _parses(text)):
+            knot = K.tie(knot, seam["id"], seam.get("before"), sha(text))
     return knot, sorted(bad) + parse_errors
+
+
+def _parses(text):
+    try:
+        ast.parse(text)
+        return True
+    except SyntaxError:
+        return False
