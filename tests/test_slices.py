@@ -137,5 +137,95 @@ class Slices(unittest.TestCase):
         self.assertIn('Convergence recovery', cut('horus.intervene'))
 
 
+TOY = '''# Toy two
+
+## I. Promise
+
+Says nothing a worker needs.
+
+## II. Rules
+
+TY-R01 • Root • TY-P01 TY-P03. Join it.
+TY-R02 • Import • TY-P01 to TY-P03. Apply uberspec 7.3 R05 and P21 (closure).
+TY-R03 • Frozen rows • TY-P02. Use the table.
+
+| Case | Total |
+|---|---|
+| one | 7 |
+
+## III. Capability contracts
+
+| Epoch | Contract |
+|---|---|
+| TY-P01 | - ~ a ~ first ~ A |
+| TY-P02 | 01 ~ b ~ second ~ B |
+| TY-P03 | 01,TY-P02 ~ c ~ third ~ C |
+
+## IV. Wire and storage
+
+- Everything is UTF-8.
+'''
+
+OTHER = '''# Other • 7.3
+
+R05 • Spool • P21. Spool it.
+R06 • Unused • P21. Never cited.
+
+| Epoch | Contract |
+|---|---|
+| P21 | - ~ x ~ close ~ X |
+'''
+
+
+class Prefixed(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+
+    def admit(self, spec=TOY, cite=OTHER, name='s'):
+        return slices.admit(spec, self.dir/name, 'toy', cite=cite)
+
+    def sent(self, index, name):
+        return ''.join(Store(self.dir/'s').get(r) for r in index['packets'][name])
+
+    def test_each_epoch_holds_its_rules_and_only_the_cited_ones(self):
+        index = self.admit()
+        self.assertEqual(index['gaps'], [])
+        one, two = self.sent(index, 'TY-P01'), self.sent(index, 'TY-P02')
+        for text in ('TY-R01', 'TY-R02', 'R05 • Spool', '| P21 |', 'UTF-8'):
+            self.assertIn(text, one)
+        for text in ('TY-R03', 'Never cited', 'Says nothing'):
+            self.assertNotIn(text, one)
+        self.assertIn('| one | 7 |', two)
+        self.assertIn('TY-R03', self.sent(index, 'ROOT'))
+        self.assertNotIn('Says nothing', self.sent(index, 'ROOT'))
+        self.assertTrue(slices.packet(self.dir/'s', 'TY-P02'))
+
+    def test_short_numbers_are_prerequisites(self):
+        edges = slices.manifest(TOY, 'toy')['crossings']
+        self.assertEqual([c['id'] for c in edges],
+                         ['TY-P01:TY-P02', 'TY-P01:TY-P03', 'TY-P02:TY-P03'])
+
+    def test_unresolved_items_are_refused_by_name(self):
+        def refused(item, spec=TOY, cite=OTHER, name='s'):
+            gaps = self.admit(spec, cite, name)['gaps']
+            self.assertTrue(any(item in g for g in gaps), (item, gaps))
+            with self.assertRaises(LookupError):
+                slices.packet(self.dir/name, 'TY-P01')
+        refused('unresolved citation R99', TOY.replace('R05 and', 'R99 and'), name='a')
+        refused('--cite', cite=None, name='b')
+        refused('TY-P09', TOY.replace('TY-P01 TY-P03. Join', 'TY-P09. Join'), name='c')
+        refused('unresolved prerequisite 08', TOY.replace('| 01 ~ b', '| 08 ~ b'), name='d')
+        refused('missing rule TY-R04', TOY.replace('Join it.', 'Join it as TY-R05 says.'), name='e')
+        with self.assertRaises(ValueError):
+            slices.manifest(TOY.replace('| 01 ~ b', '| 08 ~ b'), 'toy')
+
+    def test_an_epoch_with_no_rule_is_refused(self):
+        spec = TOY.replace('TY-P01 to TY-P03. Apply', 'TY-P03. Apply').replace(
+            'TY-P01 TY-P03. Join', 'TY-P03. Join')
+        self.assertIn('TY-P01: no rule reaches it', self.admit(spec)['gaps'])
+
+
 if __name__ == '__main__':
     unittest.main()

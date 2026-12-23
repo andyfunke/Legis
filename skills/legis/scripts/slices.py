@@ -4,7 +4,12 @@ Plain code, no model call. Reads markdown: rule lines 'R07 • Title • names',
 prose between them. Relevance comes from table headings (Epoch, Producer, Consumer, Command,
 Epochs, Rules, Row) and from names that one piece uses and another defines.
 
-usage: slices.py admit SPEC.md STORE NAMESPACE   split, check and write STORE/index.json
+Rule ids may carry a prefix ('TA-R07 • Title • TA-P01 to TA-P03. ...'). In such a spec a bare
+R07 or P14 cites another specification: name it with --cite, and only the cited rules and rows
+are stored and sent. A prerequisite is an epoch name or its number.
+
+usage: slices.py admit SPEC.md STORE NAMESPACE [--cite OTHER.md]
+                                                  split, check and write STORE/index.json
        slices.py packet STORE EPOCH              print one worker's pieces
        slices.py changed OLD_STORE NEW_STORE     epochs whose pieces changed
        slices.py manifest SPEC.md COMMISSION     print the run manifest from the epoch table
@@ -18,8 +23,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from keys import Store, slug, supergit
 
-RULE = re.compile(r'^(R\d+) •')
+RULE = re.compile(r'^((?:[A-Z]{1,4}-)?R\d+) •')
 NOTATION = re.compile(r'\bR\d+\b')
+LOCAL = re.compile(r'(?<![\w-])[A-Z]{1,4}-R\d+(?![\w-])')
+EPOCH_ID = re.compile(r'(?<![\w-])[A-Z]{1,4}-P\d+(?![\w-])')
+CITED = re.compile(r'(?<![\w.-])([RP])(\d+)(?:\s+to\s+\1(\d+))?(?![\w-])')
+# Sections every worker needs: the shared shapes its neighbours rely on.
+SHARED = re.compile(r'\b(wire|storage|interface|schema|format)s?\b', re.I)
+# Sections only the whole-product position needs, beside the rules.
+WHOLE = re.compile(r'\b(acceptance|invocations?)\b', re.I)
 
 
 def cells(line):
@@ -91,12 +103,43 @@ def epochs_of(pieces):
             and any(' ~ ' in c for c in p['row'])]
 
 
+def prefixed(pieces):
+    return any(p['kind'] == 'rule' and '-' in p['name'] for p in pieces)
+
+
+def expand(text):
+    """'TA-P01 to TA-P03' names every epoch in the range."""
+    def every(m):
+        width = len(m[2])
+        return ' '.join(f'{m[1]}{n:0{width}}' for n in range(int(m[2]), int(m[3]) + 1))
+    return re.sub(r'\b([A-Z]{1,4}-P)(\d+)\s+to\s+\1(\d+)', every, text)
+
+
+def applies(rule):
+    """The epochs a rule says it applies to."""
+    parts = rule['text'].split('•')
+    field = parts[2] if len(parts) > 2 else ''
+    return expand(field.split('. ')[0]) if '-' in rule['name'] else field
+
+
+def following(pieces, i):
+    """A rule's own tables and paragraphs: what follows it up to the next rule or heading."""
+    found = []
+    for k in range(i + 1, len(pieces)):
+        p = pieces[k]
+        if p['kind'] in ('rule', 'heading') or p.get('columns', [''])[0] == 'Epoch':
+            break
+        found.append(k)
+    return found
+
+
 def closure(pieces, start):
     """Add what the chosen pieces name: rules, types, commands and named sections."""
     defined = {}
+    whole = prefixed(pieces)
     for i, p in enumerate(pieces):
         if p['kind'] == 'rule':
-            defined[p['name']] = [i]
+            defined[p['name']] = [i] + (following(pieces, i) if whole else [])
         elif p['kind'] == 'row' and p['columns'][0] in ('Type', 'Command', 'Port'):
             defined[p['name']] = [i]
     for i, p in enumerate(pieces):
@@ -110,7 +153,9 @@ def closure(pieces, start):
         if i in chosen:
             continue
         chosen.add(i)
-        text = pieces[i]['text']
+        if whole and pieces[i]['kind'] == 'rule':
+            queue.extend(following(pieces, i))
+        text = expand(pieces[i]['text']) if whole else pieces[i]['text']
         for name, targets in defined.items():
             if mentions(text, name):
                 queue.extend(targets)
@@ -119,12 +164,15 @@ def closure(pieces, start):
 
 def select(pieces, epoch):
     """The pieces one epoch reaches."""
-    start = []
+    start, whole = [], prefixed(pieces)
     for i, p in enumerate(pieces):
         if p['kind'] == 'rule':
-            applies = p['text'].split('•')[2] if p['text'].count('•') > 1 else ''
-            if mentions(applies, epoch) or 'all epochs' in applies:
+            field = applies(p)
+            if mentions(field, epoch) or 'all epochs' in field:
                 start.append(i)
+        elif whole and (SHARED.search(p['section'].replace('-', ' '))
+                        or (p['kind'] == 'text' and mentions(expand(p['text']), epoch))):
+            start.append(i)
         if p['kind'] != 'row':
             continue
         first, head = p['row'][0], p['columns'][0]
@@ -155,6 +203,10 @@ def root(pieces):
     wanted = ('Port', 'Type', 'Consumer', 'Command', 'Quantity')
     start = [i for i, p in enumerate(pieces)
              if p['kind'] == 'rule' or (p['kind'] == 'row' and p['columns'][0] in wanted)]
+    if prefixed(pieces):
+        start += [i for i, p in enumerate(pieces) if p['kind'] in ('text', 'row')
+                  and p.get('columns', [''])[0] != 'Epoch'
+                  and any(x.search(p['section'].replace('-', ' ')) for x in (SHARED, WHOLE))]
     return closure(pieces, start)
 
 
@@ -170,11 +222,28 @@ def gaps(pieces, packets, epochs, required=None):
     """Every reason not to dispatch."""
     found = []
     rules = {p['name'] for p in pieces if p['kind'] == 'rule'}
-    used = {r for p in pieces for r in NOTATION.findall(p['text'])}
-    numbers = sorted(int(r[1:]) for r in rules | used)
-    if numbers:
-        found += [f'missing rule R{n:02}' for n in range(numbers[0], numbers[-1] + 1)
-                  if f'R{n:02}' not in rules]
+    whole = prefixed(pieces)
+    # In a prefixed spec a bare R07 is a citation; only the prefixed ids are its own.
+    used = {r for p in pieces for r in (LOCAL if whole else NOTATION).findall(p['text'])}
+    groups = {}
+    for name in rules | used:
+        head, number = name.rsplit('R', 1)
+        groups.setdefault(head, []).append(int(number))
+    for head, numbers in groups.items():
+        found += [f'missing rule {head}R{n:02}' for n in range(min(numbers), max(numbers) + 1)
+                  if f'{head}R{n:02}' not in rules]
+    for p in pieces:
+        if whole and p['kind'] == 'rule':
+            field = applies(p)
+            named_epochs = EPOCH_ID.findall(field)
+            found += [f'{p["name"]} applies to unknown epoch {e}' for e in named_epochs
+                      if e not in epochs]
+            if not named_epochs and 'all epochs' not in field:
+                found.append(f'{p["name"]} applies to no epoch')
+    for name, chosen in packets.items():
+        if not any(pieces[i]['kind'] == 'rule' for i in chosen):
+            found.append(f'{name}: no rule reaches it')
+    found += prerequisites(pieces, epochs)[1]
     types = {p['name'] for p in pieces if p['kind'] == 'row' and p['columns'][0] == 'Type'}
     named = types | {p['name'] for p in pieces
                      if p['kind'] == 'row' and p['columns'][0] == 'Port'}
@@ -201,7 +270,50 @@ def gaps(pieces, packets, epochs, required=None):
     return sorted(set(found))
 
 
-def admit(text, directory, namespace, required=None, hashing=None):
+def prerequisites(pieces, cards):
+    """(edges, problems) from the first field of each epoch's contract."""
+    edges, problems, numbered = [], [], {}
+    for card in cards:
+        tail = re.search(r'P0*(\d+)$', card)
+        if tail:
+            numbered.setdefault(int(tail[1]), []).append(card)
+    for p in pieces:
+        contract = next((c for c in p.get('row', []) if ' ~ ' in c), None)
+        if not (p['kind'] == 'row' and p['columns'][0] == 'Epoch' and p['row'][0] in cards
+                and contract):
+            continue
+        for name in re.split(r'[,\s]+', contract.split(' ~ ')[0]):
+            if name.lower() in ('', '-', 'none', 'and'):
+                continue
+            short = re.fullmatch(r'P?0*(\d+)', name)
+            found = [name] if name in cards else numbered.get(int(short[1]), []) if short else []
+            if len(found) == 1:
+                edges.append((found[0], p['row'][0]))
+            else:
+                problems.append(f'{p["row"][0]}: unresolved prerequisite {name}')
+    return edges, problems
+
+
+def citations(text):
+    """Every bare R07 or P14, ranges opened out."""
+    found = []
+    for m in CITED.finditer(text):
+        last = int(m[3]) if m[3] else int(m[2])
+        found += [f'{m[1]}{n:0{len(m[2])}}' for n in range(int(m[2]), last + 1)]
+    return found
+
+
+def cited_pieces(text, source):
+    """name -> the text of that rule or epoch row in the cited specification."""
+    other = split(source)
+    table = {p['name']: p['text'] for p in other
+             if p['kind'] == 'row' and p['columns'][0] == 'Epoch'}
+    table.update({p['name']: p['text'] + ''.join(other[k]['text'] for k in following(other, i))
+                  for i, p in enumerate(other) if p['kind'] == 'rule'})
+    return {name: table.get(name) for name in citations(text)}
+
+
+def admit(text, directory, namespace, required=None, hashing=None, cite=None):
     store = Store(directory, hashing)
     pieces = split(text)
     epochs = epochs_of(pieces)
@@ -213,6 +325,23 @@ def admit(text, directory, namespace, required=None, hashing=None):
                  packets={name: [refs[i] for i in chosen] for name, chosen in packets.items()},
                  unassigned=[refs[i] for i in range(len(refs)) if i not in used],
                  gaps=gaps(pieces, packets, epochs, required))
+    if prefixed(pieces):
+        other = cited_pieces(text, cite) if cite else {n: None for n in citations(text)}
+        stored = {name: store.put(namespace + '-cited', 'cited', slug(name), body)
+                  for name, body in other.items() if body is not None}
+        missing = sorted(set(other) - set(stored))
+        if missing:
+            index['gaps'].append(
+                'unresolved citation ' + ', '.join(missing) if cite else
+                'cites ' + ', '.join(missing) + ' and no cited specification was named (--cite)')
+        for version in set(re.findall(r'uberspec (\d+\.\d+)', text)):
+            if cite and version not in cite.split('\n', 3)[0]:
+                index['gaps'].append(f'cites uberspec {version}; the named file is another')
+        index['pieces'] = refs + list(stored.values())
+        for name, chosen in packets.items():
+            wanted = dict.fromkeys(c for i in chosen for c in citations(pieces[i]['text']))
+            index['packets'][name] += [stored[c] for c in wanted if c in stored]
+        index['cited'] = stored
     if not epochs:
         index['gaps'].append('no epoch table found')
     (store.root/'index.json').write_text(json.dumps(index, indent=1, sort_keys=True))
@@ -231,6 +360,8 @@ def packet(directory, name, hashing=None):
     if name not in index['packets']:
         raise LookupError(f'no slice for {name}')
     refs = index['packets'][name]
+    if not refs:
+        raise LookupError(f'empty slice for {name}')
     return refs, ''.join(store.get(r) for r in refs)
 
 
@@ -264,12 +395,9 @@ def manifest(text, commission, authority='v1', execution='e1'):
     """The run manifest from the epoch table: cards, and an edge per named prerequisite."""
     pieces = split(text)
     cards = epochs_of(pieces)
-    edges = []
-    for p in pieces:
-        contract = next((c for c in p.get('row', []) if ' ~ ' in c), None)
-        if p['kind'] == 'row' and p['row'][0] in cards and p['columns'][0] == 'Epoch' and contract:
-            before = contract.split(' ~ ')[0]
-            edges += [(name, p['row'][0]) for name in re.split(r'[,\s]+', before) if name in cards]
+    edges, problems = prerequisites(pieces, cards)
+    if problems:
+        raise ValueError('; '.join(problems))
     return dict(commission=commission, authority=authority, execution=execution, cards=cards,
                 crossings=[dict(id=f'{a}:{b}', **{'from': a, 'to': b}) for a, b in edges])
 
@@ -281,8 +409,9 @@ def changed(old, new):
 
 if __name__ == '__main__':
     command, *args = sys.argv[1:] or ['']
-    if command == 'admit' and len(args) == 3:
-        index = admit(Path(args[0]).read_text(encoding='utf-8'), args[1], args[2])
+    if command == 'admit' and (len(args) == 3 or len(args) == 5 and args[3] == '--cite'):
+        cite = Path(args[4]).read_text(encoding='utf-8') if len(args) == 5 else None
+        index = admit(Path(args[0]).read_text(encoding='utf-8'), args[1], args[2], cite=cite)
         sizes = {n: len(packet_text) for n, packet_text in
                  ((n, ''.join(Store(args[1]).get(r) for r in refs))
                   for n, refs in index['packets'].items())}

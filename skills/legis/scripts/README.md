@@ -9,7 +9,7 @@ package; TypeScript work needs `TYPESCRIPT`, the installed `typescript` package.
 | Script | Does | Command | In | Out | Called by |
 |---|---|---|---|---|---|
 | `fetch.py` | Fetch and verify every locked Patron | `fetch.py LOCK PACKAGE` | lock | package | install |
-| `slices.py` | Keyed spec and doctrine pieces, manifest | `slices.py admit SPEC STORE NS`, `manifest SPEC NAME`, `changed A B` | spec | store, manifest | admission, every dispatch |
+| `slices.py` | Keyed spec and doctrine pieces, manifest | `slices.py admit SPEC STORE NS [--cite OTHER]`, `manifest SPEC NAME`, `changed A B` | spec | store, manifest | admission, every dispatch |
 | `keys.py` | The one resolver for pieces, doctrine, scripts | `keys.py resolve STORE REF`, `run`, `index` | key@revision | exact bytes | all |
 | `run_suite.py` | Suite run and blank run, Python and TypeScript | `run_suite.py SUITE SOURCE MODULE...` | suite, source | cases, verdict | `horus.run_suite` |
 | `spot_heal.py` | One-function repair loop | `spot_heal.py ROOT --failing CMD ...` | source, tests | patched file, record | `horus.flash` |
