@@ -435,8 +435,7 @@ def audit(o, ask=None, hashing=None):
     w = Witnesses(hashing)
     found = events(state, report, o.get('gate_notes') or {})
     active, held = state.get('active', {}), state.get('deferred', {})
-    o = dict(o, beats=dict({t: r['beat'] for t, r in active.items() if r.get('beat')},
-                           **o['beats']))
+    o['beats'] = dict({t: r['beat'] for t, r in active.items() if r.get('beat')}, **o['beats'])
     edited = [e for e in found if e['kind'] in ('gate edited', 'test edited')]
     stuck = {(h.get('feature'), h.get('test')) for h in (report or {}).get('heals', [])
              if h.get('status') != 'healed'}
@@ -1025,6 +1024,7 @@ def main(argv=None):
                               'nothing left red and nobody asked')))
         return 0
     if args.packet:
+        Path(args.packet).parent.mkdir(parents=True, exist_ok=True)
         Path(args.packet).write_text(json.dumps(o.get('packet'), indent=1, default=str))
         if o.get('packet') and o['reply'] is None and not args.ask:
             print(json.dumps(dict(packet=args.packet)))

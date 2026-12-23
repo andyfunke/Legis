@@ -353,6 +353,16 @@ class CentralReport(unittest.TestCase):
         self.assertEqual(len(facts['ticket']['dispatches']), 1)
         self.assertEqual(facts['revisions']['repairs'][0]['original_revision'], 'v1')
 
+    def test_the_command_writes_the_packet_it_asks_with(self):
+        with tempfile.TemporaryDirectory() as temp:
+            session_dir = Path(temp)/'session'
+            session_dir.mkdir()
+            (session_dir/'CanaryBox.json').write_text(json.dumps(session(held=dict(reason='x'))))
+            packet = Path(temp)/'out/packet.json'
+            audit.main(['--out', str(Path(temp)/'out'), '--session', str(session_dir),
+                        '--packet', str(packet)])
+            self.assertIn('class', json.loads(packet.read_text())['questions'])
+
     def test_the_record_goes_into_the_central_report_and_stays(self):
         import report as central
         with tempfile.TemporaryDirectory() as temp:
