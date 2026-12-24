@@ -556,7 +556,7 @@ def old_table(box, paths, tests, state):
 
 
 def study(box, state, tests, paths, marks, old, functions):
-    """Spec section 6: a graph is credited when it had named what was then repaired."""
+    """A graph is credited when it had named what was then repaired."""
     for test, status in tests.items():
         opened = state['open'].get(test)
         if status == 'red' and not opened:
