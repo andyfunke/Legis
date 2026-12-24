@@ -51,7 +51,11 @@ def pin_horus(horus, legis):
     lock, commit = read(path), head(legis)
     module = lock['skills']['legis']
     module['commit'] = commit
-    for source in scripts(legis, commit):
+    listed = scripts(legis, commit)
+    for name in [n for n, i in module['files'].items() if i['source_path'].startswith(SCRIPTS + '/')
+                 and i['source_path'] not in listed]:
+        del module['files'][name]                              # a script that was removed
+    for source in listed:
         name = source[len('skills/legis/'):]
         module['files'].setdefault(name, dict(repo='Legis', source_path=source))
     for item in module['files'].values():
@@ -79,7 +83,14 @@ def pin_chiron(chiron, legis, horus):
         module['commit'] = index['modules'][name]['commit'] = commit
         template['bindings'][name]['commit'] = pantheon['skills'][name]['commit'] = commit
         if name == 'legis':
-            for source in scripts(clone, commit):
+            listed = scripts(clone, commit)
+            for relative in [r for r, i in module['files'].items() if i['repository_path'].startswith(SCRIPTS + '/')
+                             and i['repository_path'] not in listed]:
+                del module['files'][relative]                  # a script that was removed
+                for table in index['modules'][name].values():
+                    if isinstance(table, dict):
+                        table.pop(relative, None)
+            for source in listed:
                 relative = source[len('skills/legis/'):]
                 module['files'].setdefault(relative, dict(
                     path='references/patrons/legis/' + relative, repository_path=source))
