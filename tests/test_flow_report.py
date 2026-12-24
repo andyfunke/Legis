@@ -125,6 +125,9 @@ class Box(unittest.TestCase):
         self.assertEqual(len(result['flow']['shared_keys']), 5)
         self.assertIn('Keys found in more than one file (5)', (out/'report.md').read_text())
 
+    def test_feature_names_that_slug_alike_keep_their_own_logs(self):
+        self.assertNotEqual(flow.log_of('r', 'Foo Bar'), flow.log_of('r', 'foo-bar'))
+
     def test_no_canaries_is_said_loudly(self):
         result, out = self.run_report(self.feature('py', mark=False), 'py')
         self.assertEqual(result['flow']['counts']['laid'], 0)

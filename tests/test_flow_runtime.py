@@ -81,6 +81,27 @@ class Runtime(unittest.TestCase):
             'slow': [('left', 'enter'), ('left', 'arm')],
             'quick': [('right', 'enter'), ('right', 'arm')]})
 
+    def test_python_fixtures_between_tests_carry_no_test_name(self):
+        source, tests = flow_samples.write(self.dir/'py', 'py')
+        (source/'one.py').write_text('def step(n):\n    if n:\n        return n\n    return 0\n')
+        (tests/'test_cart.py').write_text(
+            'import unittest\nfrom one import step\n'
+            'class A(unittest.TestCase):\n'
+            '    @classmethod\n    def tearDownClass(cls): step(0)\n'
+            '    def test_a(self): step(1)\n'
+            'class B(unittest.TestCase):\n'
+            '    @classmethod\n    def setUpClass(cls): step(0)\n'
+            '    def test_b(self): step(1)\n')
+        flow.relay(source/'one.py')
+        names = {p['key']: (p['function'], p['kind']) for p in flow.scan([source])}
+        log = self.dir/'c.log'
+        run_suite.run(tests, source, ['one.py'], flow=str(log))
+        fired = self.fired(log, names)
+        self.assertEqual(fired.pop(''), [('step', 'enter'), ('step', 'enter')])
+        self.assertEqual({k.split('.')[-1]: v for k, v in fired.items()}, {
+            'test_a': [('step', 'enter'), ('step', 'arm')],
+            'test_b': [('step', 'enter'), ('step', 'arm')]})
+
     def test_shipped_code_runs_without_the_runtime(self):
         source, _, _ = self.marked('py')
         done = subprocess.run([sys.executable, '-B', '-c',

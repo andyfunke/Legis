@@ -36,6 +36,9 @@ class Cases(unittest.TextTestResult):
     def startTest(self, test):
         os.environ['RHA_FLOW_TEST'] = test.id()
         super().startTest(test)
+    def stopTest(self, test):
+        super().stopTest(test)                       # tearDownClass and the next setUpClass are no test's
+        os.environ.pop('RHA_FLOW_TEST', None)
     def addSuccess(self, test): self.mark(test, 'passed')
     def addFailure(self, test, err): self.mark(test, 'failed', err)
     def addError(self, test, err): self.mark(test, 'failed', err)

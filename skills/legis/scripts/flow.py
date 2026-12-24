@@ -437,7 +437,9 @@ def open_run(box):
 
 
 def log_of(folder, feature):
-    return Path(folder)/(keys.slug(feature) + '.log')
+    # Names that slug alike, such as "Foo Bar" and "foo-bar", must not share a log.
+    mark = hashlib.sha256(feature.encode()).hexdigest()[:8]
+    return Path(folder)/f'{keys.slug(feature)}-{mark}.log'
 
 
 def last_run(box):
