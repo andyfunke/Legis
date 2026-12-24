@@ -167,7 +167,7 @@ def run(suite_dir, source_dir, modules, blank=False, timeout=None, workspace=Non
             shutil.copytree(workspace, scratch, ignore=skip, dirs_exist_ok=True)
         copy = scratch/('src' if typed else 'source')
         shutil.copytree(source_dir, copy, ignore=skip, dirs_exist_ok=bool(workspace))
-        if flow and not typed:
+        if flow and not typed and not (copy/'_flow.py').exists():   # never replace a product's
             shutil.copy(RUNTIME, copy/'_flow.py')
         if blank:
             if not modules:

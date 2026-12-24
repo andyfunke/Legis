@@ -480,8 +480,10 @@ def fingerprints(plan):
         own = Path(feature['source'][-1])
         if own.is_dir():
             source = spot_heal.Source(own, [])
-            for name in source.all():
-                found.setdefault(f"{feature['name']}:{name}", source.node(name)[1]['fingerprint'])
+            for file, held in source.files.items():
+                for node in held['nodes']:
+                    name = f"{feature['name']}:{file}::{node.get('qualified', node['name'])}"
+                    found.setdefault(name, node['fingerprint'])
     return found
 
 
@@ -637,7 +639,9 @@ def record(folder, plan, rows, changed_tests=0):
                   changed_tests=changed_tests)
     summary = dict(counts=counts, study=totals, old_table=status, box=str(box), run=folder.name,
                    newly_firing=newly or [], gone_quiet=quiet or [], truncated=truncated,
-                   files_without_canaries=bare, shared_keys=shared)
+                   files_without_canaries=bare, shared_keys=shared,
+                   not_recorded=[f['name'] for f in plan['features']
+                                 if any((Path(s)/'_flow.py').is_file() for s in f['source'])])
     edges = [list(e) for e in plan.get('edges', [])]
     (folder/'run.json').write_text(json.dumps(dict(
         canaries=marks, paths=paths, fired=sorted(fired), edges=edges,
@@ -663,6 +667,9 @@ def page(summary, rows):
     bare = summary['files_without_canaries']
     if bare:
         lines += ['', f'Files with functions and no canary ({len(bare)}): ' + ', '.join(bare[:10])]
+    if summary['not_recorded']:
+        lines += ['', 'Not recorded, the product has its own _flow.py: '
+                  + ', '.join(summary['not_recorded'])]
     shared = summary['shared_keys']
     if shared:
         lines += ['', f'Keys found in more than one file ({len(shared)}): their counts are merged.']

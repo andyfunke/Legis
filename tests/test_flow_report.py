@@ -128,6 +128,31 @@ class Box(unittest.TestCase):
     def test_feature_names_that_slug_alike_keep_their_own_logs(self):
         self.assertNotEqual(flow.log_of('r', 'Foo Bar'), flow.log_of('r', 'foo-bar'))
 
+    def test_a_product_module_named_like_the_runtime_is_left_alone(self):
+        plan = self.feature('py')
+        source = Path(plan['features'][0]['source'][0])
+        tests = Path(plan['features'][0]['tests'])
+        (source/'_flow.py').write_text('VALUE = 7\n')
+        (tests/'test_own.py').write_text(
+            'import unittest\nfrom _flow import VALUE\n'
+            'class Own(unittest.TestCase):\n'
+            '    def test_value(self): self.assertEqual(VALUE, 7)\n')
+        result, out = self.run_report(plan, 'py')
+        self.assertTrue(result['green'], result)
+        self.assertEqual(result['flow']['not_recorded'], ['cart'])
+        self.assertIn('Not recorded, the product has its own _flow.py: cart',
+                      (out/'report.md').read_text())
+
+    @unittest.skipUnless(os.environ.get('TYPESCRIPT'), 'set TYPESCRIPT')
+    def test_a_nested_typescript_function_has_one_name_in_both_graphs(self):
+        source = self.dir/'nest'
+        source.mkdir()
+        (source/'a.ts').write_text('export function outer() {\n  function inner() {\n    return 1;\n'
+                                   '  }\n  return inner();\n}\n')
+        marked = {p['function'] for p in flow.relay(source/'a.ts')[0]}
+        seen = flow.fingerprints(dict(features=[dict(name='x', source=[str(source)])]))
+        self.assertEqual({name.split('::')[1] for name in seen}, marked)
+
     def test_no_canaries_is_said_loudly(self):
         result, out = self.run_report(self.feature('py', mark=False), 'py')
         self.assertEqual(result['flow']['counts']['laid'], 0)
