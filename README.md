@@ -2,7 +2,7 @@
 
 Legis is the Patron responsible for instruction order. Given an authorized commission, it expands the Execution and Healing programs into individually addressed operations and identifies the next permitted handoffs.
 
-[Patron operator](skills/legis/SKILL.md) · [Instruction book](skills/legis/references/Legis.json) · [Component responsibilities](skills/legis/references/components.md) · [Calling convention](skills/legis/references/PROCEDURE.md)
+[Patron operator](skills/legis/SKILL.md) · [Instruction book](skills/legis/references/Legis.json) · [Component responsibilities](skills/legis/references/components.md) · [Reply contracts](skills/legis/references/contracts.json) · [Calling convention](skills/legis/references/PROCEDURE.md)
 
 Horus owns dispatch and the execution cursor. Ada Lovelace selects among eligible operations and consumes returns. Legis supplies the ordering rules they share.
 
