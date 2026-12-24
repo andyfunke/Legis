@@ -117,6 +117,14 @@ class Box(unittest.TestCase):
     def test_typescript(self):
         self.three_runs('ts', ('buy', 'exact'), 14, 15)
 
+    def test_a_key_in_two_files_is_said(self):
+        plan = self.feature('py')
+        source = Path(plan['features'][0]['source'][0])
+        (source/'again.py').write_bytes((source/'cart.py').read_bytes())
+        result, out = self.run_report(plan, 'py')
+        self.assertEqual(len(result['flow']['shared_keys']), 5)
+        self.assertIn('Keys found in more than one file (5)', (out/'report.md').read_text())
+
     def test_no_canaries_is_said_loudly(self):
         result, out = self.run_report(self.feature('py', mark=False), 'py')
         self.assertEqual(result['flow']['counts']['laid'], 0)

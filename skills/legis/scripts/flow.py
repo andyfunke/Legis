@@ -59,12 +59,14 @@ def product(path):
 
 
 def module_of(path):
-    """The name a key is made from: what follows the last source folder, else the file name."""
-    parts = Path(path).parts
-    for i in range(len(parts) - 2, -1, -1):
-        if parts[i] in ('src', 'source'):
-            return '/'.join(parts[i + 1:])
-    return parts[-1]
+    """The name a key is made from: the file's place in its repository, else its full path.
+
+    Two files of the same name must not share keys. Once laid, a key travels in its marker."""
+    path = Path(path).resolve()
+    for folder in path.parents:
+        if (folder/'.git').exists():
+            return f'{folder.name}/{path.relative_to(folder).as_posix()}'
+    return path.as_posix()
 
 
 def check(key):
@@ -275,10 +277,11 @@ def place(original, suffix, marks):
     return bom + ''.join(lines)
 
 
-def lay(text, suffix, module, keep=None, hashing=None, named=None):
+def lay(text, suffix, module, keep=None, hashing=None, named=None, reserved=()):
     """(marked text, placements, gaps). Laying twice gives the same text.
 
-    `named` gives keys by (function, kind, number), for a file whose markers were just rewritten."""
+    `named` gives keys by (function, kind, number), for a file whose markers were just rewritten.
+    `reserved` keys belong to another file and are not used, as when a marked file was copied."""
     hashing = hashing or keys.supergit()
     try:
         original, found = read(text, suffix)
@@ -300,7 +303,7 @@ def lay(text, suffix, module, keep=None, hashing=None, named=None):
             sites, gaps = typescript_sites(original, suffix)
     except (SyntaxError, ValueError):
         return refused('does not parse')
-    taken, chosen, counts, per = set(), [], {}, {}
+    taken, chosen, counts, per = set(reserved), [], {}, {}
     for site in sites:
         function = site['function']
         per[function] = per.get(function, 0) + 1
@@ -308,7 +311,7 @@ def lay(text, suffix, module, keep=None, hashing=None, named=None):
             gaps.append(dict(function=function, kind=site['kind'], line=site['line'], why='limit'))
             continue
         chosen.append(site)
-        if site['position'] in keep:
+        if keep.get(site['position']) not in (None, *reserved):
             site['key'] = keep[site['position']]
             taken.add(site['key'])
     for site in chosen:
@@ -353,7 +356,7 @@ def save(path, text):
     os.replace(temp, path)
 
 
-def relay(path, hashing=None, named=None):
+def relay(path, hashing=None, named=None, taken=()):
     """Lay a file again after a worker wrote it, keeping the keys of the markers still in it."""
     path = Path(path)
     try:
@@ -361,7 +364,7 @@ def relay(path, hashing=None, named=None):
     except UnicodeDecodeError:
         return [], [dict(function=None, kind=None, line=1, why='not utf-8')]
     out, placements, gaps = lay(text, path.suffix, module_of(path.resolve()), hashing=hashing,
-                                named=named)
+                                named=named, reserved=frozenset(taken))
     if out != text:
         save(path, out)
     return [dict(p, file=str(path)) for p in placements], gaps
@@ -446,7 +449,7 @@ def last_run(box):
 
 def placements_of(plan):
     """key -> placement. A canary's column is the feature whose own source folder holds it."""
-    found, seen, bare = {}, set(), []
+    found, seen, bare, shared = {}, set(), [], set()
     for feature in sorted(plan['features'], key=lambda f: f['name'] == 'ROOT'):
         own = Path(feature['source'][-1]).resolve()
         if own in seen or not own.is_dir():
@@ -455,14 +458,16 @@ def placements_of(plan):
         marked = set()
         for mark in scan([own]):
             marked.add(mark['file'])
+            if mark['key'] in found and found[mark['key']]['path'] != mark['file']:
+                shared.add(mark['key'])
             if mark['key'] and mark['key'] not in found:
-                found[mark['key']] = dict(column=feature['name'], file=mark['name'],
+                found[mark['key']] = dict(column=feature['name'], file=mark['name'], path=mark['file'],
                                           line=mark['line'], function=mark['function'],
                                           kind=mark['kind'], block=mark['block'])
         bare += [str(p) for p, _ in files_under([own]) if str(p) not in marked
                  and p.suffix in SUFFIXES
                  and re.search(r'\bdef |\bfunction\b|=>|\) *\{', p.read_text(errors='replace'))]
-    return found, bare
+    return found, bare, sorted(shared)
 
 
 def fingerprints(plan):
@@ -588,7 +593,7 @@ def record(folder, plan, rows, changed_tests=0):
     state = read_json(box/'box.json', dict(version=1, runs=0, green={}, open={}))
     previous = sorted(p for p in box.glob('runs/*/run.json') if p.parent != folder)
     previous = json.loads(previous[-1].read_text()) if previous else None
-    marks, bare = placements_of(plan)
+    marks, bare, shared = placements_of(plan)
     paths, truncated = paths_of(folder, plan)
     tests = {f"{r['feature']}/{r['test']}": r['status'] for r in rows if r['test'] != 'wiring'}
     laid = set(marks)
@@ -630,7 +635,7 @@ def record(folder, plan, rows, changed_tests=0):
                   changed_tests=changed_tests)
     summary = dict(counts=counts, study=totals, old_table=status, box=str(box), run=folder.name,
                    newly_firing=newly or [], gone_quiet=quiet or [], truncated=truncated,
-                   files_without_canaries=bare)
+                   files_without_canaries=bare, shared_keys=shared)
     edges = [list(e) for e in plan.get('edges', [])]
     (folder/'run.json').write_text(json.dumps(dict(
         canaries=marks, paths=paths, fired=sorted(fired), edges=edges,
@@ -656,6 +661,9 @@ def page(summary, rows):
     bare = summary['files_without_canaries']
     if bare:
         lines += ['', f'Files with functions and no canary ({len(bare)}): ' + ', '.join(bare[:10])]
+    shared = summary['shared_keys']
+    if shared:
+        lines += ['', f'Keys found in more than one file ({len(shared)}): their counts are merged.']
     if summary['truncated']:
         lines += ['', 'A firing log reached its limit and was cut.']
     if summary['old_table'] != 'ok':

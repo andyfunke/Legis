@@ -91,6 +91,28 @@ class Python(unittest.TestCase):
             self.assertEqual(arms[1], old['checkout', 'arm'])
             self.assertNotIn(arms[0], {p['key'] for p in first})
 
+    def test_files_of_the_same_name_get_their_own_keys(self):
+        with tempfile.TemporaryDirectory() as temp:
+            keys = []
+            for folder in ('a/src', 'b/src', 'c', 'd'):
+                path = Path(temp)/folder/'api.py'
+                path.parent.mkdir(parents=True)
+                path.write_text(PY)
+                laid = {p['key'] for p in flow.relay(path)[0]}
+                keys.append(laid)
+                path.write_text(PY)                       # the same place gives the same keys
+                self.assertEqual({p['key'] for p in flow.relay(path)[0]}, laid)
+            self.assertEqual(len(set().union(*keys)), 20)
+
+    def test_a_copied_file_can_be_given_keys_of_its_own(self):
+        with tempfile.TemporaryDirectory() as temp:
+            first, copy = Path(temp)/'one.py', Path(temp)/'two.py'
+            first.write_text(PY)
+            old = {p['key'] for p in flow.relay(first)[0]}
+            copy.write_bytes(first.read_bytes())
+            new = {p['key'] for p in flow.relay(copy, taken=old)[0]}
+            self.assertEqual((len(new), new & old), (5, set()))
+
     def test_command(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp)/'cart.py'

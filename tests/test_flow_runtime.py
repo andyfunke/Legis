@@ -57,6 +57,30 @@ class Runtime(unittest.TestCase):
     def test_typescript(self):
         self.check('ts', ('buy', 'exact'))
 
+    @unittest.skipUnless(os.environ.get('TYPESCRIPT'), 'set TYPESCRIPT')
+    def test_concurrent_typescript_tests_keep_their_own_firings(self):
+        source, tests = flow_samples.write(self.dir/'ts', 'ts')
+        (source/'two.ts').write_text(
+            'export async function left(ms: number) {\n  await new Promise((r) => setTimeout(r, ms));\n'
+            '  if (ms > 0) {\n    return "l";\n  }\n  return "";\n}\n'
+            'export async function right(ms: number) {\n  await new Promise((r) => setTimeout(r, ms));\n'
+            '  if (ms > 0) {\n    return "r";\n  }\n  return "";\n}\n')
+        (tests/'cart.test.ts').write_text(
+            "import { beforeEach, describe, it } from 'node:test';\n"
+            "import { left, right } from '../src/two.ts';\n"
+            "describe('both', { concurrency: true }, () => {\n"
+            "  beforeEach(async () => { await left(0); });\n"
+            "  it('slow', async () => { await left(30); });\n"
+            "  it('quick', async () => { await right(5); }); });\n")
+        flow.relay(source/'two.ts')
+        names = {p['key']: (p['function'], p['kind']) for p in flow.scan([source])}
+        log = self.dir/'c.log'
+        run_suite.run(tests, source, ['two.ts'], flow=str(log))
+        self.assertEqual(self.fired(log, names), {
+            '': [('left', 'enter'), ('left', 'enter')],
+            'slow': [('left', 'enter'), ('left', 'arm')],
+            'quick': [('right', 'enter'), ('right', 'arm')]})
+
     def test_shipped_code_runs_without_the_runtime(self):
         source, _, _ = self.marked('py')
         done = subprocess.run([sys.executable, '-B', '-c',
