@@ -122,6 +122,18 @@ class Inject(unittest.TestCase):
         I.write_changed(self.root/'e.txt', b'x=1\n')
         self.assertEqual(self.get('e.txt'), b'x=1\n')
 
+    @unittest.skipIf(os.name == 'nt', 'POSIX modes')
+    def test_a_new_file_honours_the_umask_and_an_old_file_keeps_its_mode(self):
+        self.put('old.txt', b'a\n')
+        os.chmod(self.root/'old.txt', 0o640)
+        before = os.umask(0o077)
+        try:
+            I.apply_group(self.root, [ch('k1', 'new.txt', '', 'x\n'), ch('k2', 'old.txt', 'a', 'b')])
+        finally:
+            os.umask(before)
+        self.assertEqual(os.stat(self.root/'new.txt').st_mode & 0o777, 0o600)
+        self.assertEqual(os.stat(self.root/'old.txt').st_mode & 0o777, 0o640)
+
 
 if __name__ == '__main__':
     unittest.main()
