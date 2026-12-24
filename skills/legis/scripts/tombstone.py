@@ -29,6 +29,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import keys                                                           # noqa: E402
+import flow                                                           # noqa: E402
 import run_suite                                                      # noqa: E402
 import spot_heal                                                      # noqa: E402
 
@@ -63,9 +64,18 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
+def unmarked(path):
+    """A file's bytes without canaries, so laying them is not a new source revision."""
+    data = path.read_bytes()
+    if path.suffix not in flow.SUFFIXES or b'~f:' not in data:
+        return data
+    return flow.clean(data.decode('utf-8', 'surrogateescape'), path.suffix).encode(
+        'utf-8', 'surrogateescape')
+
+
 def tree_revision(folder):
     folder = Path(folder)
-    return digest([[p.relative_to(folder).as_posix(), hashlib.sha256(p.read_bytes()).hexdigest()]
+    return digest([[p.relative_to(folder).as_posix(), hashlib.sha256(unmarked(p)).hexdigest()]
                    for p in sorted(folder.rglob('*'))
                    if p.is_file() and '__pycache__' not in p.parts])
 

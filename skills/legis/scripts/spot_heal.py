@@ -31,6 +31,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import flow                                                           # noqa: E402
 import inject                                                         # noqa: E402
 SKIP = shutil.ignore_patterns('node_modules', '.git', '__pycache__')
 
@@ -137,6 +138,21 @@ def node_tool(*args):
     return json.loads(done.stdout)
 
 
+def unmarked(suffix, text, nodes):
+    """Canaries are not a change of code: take each fingerprint from the text without them."""
+    bare = flow.clean(text, suffix)
+    if suffix == '.py':
+        found = python_nodes(bare)
+    else:
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)/('bare' + suffix)
+            path.write_bytes(bare.encode('utf-8'))
+            found = node_tool('outline', str(path))['nodes']
+    nodes[:] = [n for n in nodes if n['name'] != '_rha_f']   # the marker header's fallback
+    for node, clean in zip(nodes, found):
+        node['fingerprint'] = clean['fingerprint']
+
+
 class Source:
     def __init__(self, root, tests):
         self.root, self.tests = Path(root).resolve(), [Path(t).as_posix().rstrip('/') for t in tests]
@@ -148,6 +164,8 @@ class Source:
                 text = path.read_bytes().decode('utf-8')
                 nodes = (python_nodes(text) if path.suffix == '.py'
                          else node_tool('outline', str(path))['nodes'])
+                if '~f:' in text:
+                    unmarked(path.suffix, text, nodes)
                 self.files[rel] = dict(text=text, nodes=nodes)
 
     def is_test(self, rel):

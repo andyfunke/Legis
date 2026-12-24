@@ -59,6 +59,17 @@ def run(ask=None, **o):
     return audit.audit(base, ask)
 
 
+class Flow(unittest.TestCase):
+    def test_the_path_of_a_red_test_is_a_witness_and_never_a_verdict(self):
+        seen = dict(path='checkout:enter, total:enter', last=dict(function='total', line=7))
+        plain = run(asked='why', report=report(row('red'), row('green', feature='b')))
+        traced = run(asked='why', report=report(dict(row('red'), flow=seen),
+                                                row('green', feature='b')))
+        found = [w for w in traced['witnesses'] if (w['kind'], w['name']) == ('canary', 'flow')]
+        self.assertEqual([w['fact'] for w in found], [seen])
+        self.assertEqual(traced['Canary Status']['value'], plain['Canary Status']['value'])
+
+
 class Calls:
     def __init__(self, **reply):
         self.reply, self.packets = reply, []

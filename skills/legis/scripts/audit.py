@@ -631,6 +631,9 @@ def audit(o, ask=None, hashing=None):
         registry=o.get('registry'),
         explicit_canaries=canaries, report_canaries=(report or {}).get('canaries', [])[:20],
         looked_for=chosen and chosen['obligation'])))
+    flowed = ((chosen or {}).get('row') or {}).get('flow')
+    if flowed:                  # where the red test went; flow is never evidence for a ruling
+        w.add('canary', 'flow', flowed)
 
     # What each gate said it did. An account is a report, not a fact.
     shown, left = gate_accounts(state, lane, o.get('gate_notes') or {})

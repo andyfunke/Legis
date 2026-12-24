@@ -12,6 +12,8 @@ package; TypeScript work needs `TYPESCRIPT`, the installed `typescript` package.
 | `slices.py` | Keyed spec and doctrine pieces, manifest | `slices.py admit SPEC STORE NS [--cite OTHER]`, `manifest SPEC NAME`, `changed A B` | spec | store, manifest | admission, every dispatch |
 | `keys.py` | The one resolver for pieces, doctrine, scripts | `keys.py resolve STORE REF`, `run`, `index` | key@revision | exact bytes | all |
 | `run_suite.py` | Suite run and blank run, Python and TypeScript | `run_suite.py SUITE SOURCE MODULE...` | suite, source | cases, verdict | `horus.run_suite` |
+| `flow.py` | Canaries: lay markers in product code, remove them exactly, the canary box and its two graphs | `flow.py lay\|strip\|scan PATH`, `flow.py counts BOX`, `flow.py near BOX FEATURE` | product files | marked or restored files, counts | Horus at every code return, `report.py` |
+| `flow_py.py`, `flow_ts.mjs` | Record each canary that fires during a test run | loaded by `run_suite.py` | `RHA_FLOW_FILE` | one line per firing | `report.py` |
 | `spot_heal.py` | One-function repair loop | `spot_heal.py ROOT --failing CMD ...` | source, tests | patched file, record | `horus.flash` |
 | `born.py` | Runs each test on a stand-in, a right answer and a wrong answer; accepts it only if it can fail and can pass; hashes the marks | `born.py FEATURE.json --out DIR`, `born.py screen PLAN.json --out DIR`, `born.py verify FEATURE.json REPORT` | tests, witness files, source | `born-NAME.json` (one mark per test) | `horus.born`, after each test writer |
 | `report.py` | Runs every feature's tests, the wiring checks and the root suite; one report; heals only reds | `report.py PLAN.json --out DIR [--freeze] [--propose CMD] [--correct CMD]` | plan, tests, source | `report.json`, `report.md`, healed source | after the last code write, and any time |
@@ -19,7 +21,7 @@ package; TypeScript work needs `TYPESCRIPT`, the installed `typescript` package.
 | `relock.py` | Rewrite the version locks after Legis or Horus changed | `relock.py horus\|chiron CLONE --legis L [--horus H --package P]` | committed clones | lock files | a change to Legis or Horus |
 | `contracts_gen.py` | Writes the Shared types and Typed ports tables as Python and TypeScript contracts | `contracts_gen.py SPEC.md OUTDIR` | spec | `OUTDIR/contracts/` | before the first code dispatch |
 | `audit.py` | Ariadne's audit: witnesses, settled fields, at most one read-only worker, one ruling | `audit.py --out DIR --session DIR [--report report.json] [--ask CMD]` | stopped session, report | `audits/*.json`, a block in `report.md` | a stall, a red left after spot heal, an edited gate, or the owner asking |
-| `ts_nodes.mjs` | TypeScript parser half | used by the two above | `.ts` | outline, blank | |
+| `ts_nodes.mjs` | TypeScript parser half | used by the two above and `flow.py` | `.ts` | outline, blank, canary sites | |
 | `export.py` | Ledger and Canary matrix | `export.py PACKAGE SESSION OUT` | session folder | JSON | after a run |
 | `book.py` | Keyed book of operators, ports and edges; checks it; walks an output back to its pieces | `book.py build NODES STORE NS`, `mark STORE FILE`, `views BOOK VIEWS DIR`, `check-views BOOK VIEWS DIR`, `cut FILE KEY`, `check STORE`, `entry STORE NAME`, `parse STORE TEXT`, `walk STORE REF` | nodes | book, faults, gaps | when the book changes, and to trace a value |
 | `legis.py` | Compile the instruction order | `legis.py MANIFEST` | manifest | positions | Horus |

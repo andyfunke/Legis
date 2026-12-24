@@ -56,6 +56,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import run_suite                                                      # noqa: E402
+import flow                                                           # noqa: E402
 import inject                                                         # noqa: E402
 import spot_heal                                                      # noqa: E402
 import tombstone                                                      # noqa: E402
@@ -127,8 +128,8 @@ def place(case, work, feature):
     return None, None
 
 
-def check(feature):
-    """One row per test of one feature. No model."""
+def check(feature, run=None):
+    """One row per test of one feature. No model. `run` is the canary box folder for this run."""
     name, tests = feature['name'], feature['tests']
     known = declared(tests)
 
@@ -146,7 +147,12 @@ def check(feature):
             why = 'no module written: ' + ', '.join(missing) if missing else 'no module named'
             return [row(t, 'not_run', p, why) for t, p in known.items()]
         space = feature.get('workspace')
-        normal = run_suite.run(tests, work, feature['modules'], timeout=TIMEOUT, workspace=space)
+        log = None
+        if run:
+            log = flow.log_of(run, name)
+            log.unlink(missing_ok=True)               # a later pass replaces an earlier one
+        normal = run_suite.run(tests, work, feature['modules'], timeout=TIMEOUT, workspace=space,
+                               flow=log)
         try:
             blank = run_suite.run(tests, work, feature['modules'], blank=True, timeout=TIMEOUT,
                                   workspace=space)
@@ -229,12 +235,12 @@ def attach_born(plan, rows):
     return rows
 
 
-def run_all(plan, jobs, only=None):
+def run_all(plan, jobs, only=None, run=None):
     features = {f['name']: f for f in plan['features']}
     chosen = [f for f in plan['features'] if only is None or f['name'] in only]
     edges = [e for e in plan.get('edges', []) if only is None or set(e) & set(only)]
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        rows = [r for found in pool.map(check, chosen) for r in found]
+        rows = [r for found in pool.map(lambda f: check(f, run), chosen) for r in found]
         rows += list(pool.map(lambda e: wiring(e, features), edges))
     return rows
 
@@ -257,6 +263,9 @@ def heal_one(feature, rows, row, options):
         if feature.get('workspace'):
             shutil.copytree(feature['workspace'], work, ignore=SKIP)
         overlay(feature['source'], work/'src')
+        for path, _ in flow.files_under([work/'src']):    # the healer reads code without canaries
+            if path.suffix in flow.SUFFIXES:
+                flow.save(path, flow.clean(flow.load(path), path.suffix))
         shutil.copytree(feature['tests'], work/'tests', ignore=SKIP, dirs_exist_ok=True)
         green = [r['test'] for r in rows
                  if r['feature'] == feature['name'] and r['status'] == 'green']
@@ -286,10 +295,13 @@ def heal_one(feature, rows, row, options):
             if owner:
                 target = Path(owner)/relative
                 before = sha(target)
+                named = flow.numbered(target)
                 try:
                     inject.write_changed(target, (work/'src'/relative).read_bytes())
                 except inject.Stop as stop:
                     return dict(result, status='set_aside', why='injector stopped: ' + stop.why)
+                if named:
+                    flow.relay(target, named=named)
                 result['edit'] = dict(op='horus.flash', feature=feature['name'], by='spot heal',
                                       file=str(target.resolve()), before=before, after=sha(target))
             else:
@@ -642,6 +654,8 @@ def page(report):
             lines += ['', '## ' + title, '']
             lines += ['- ' + json.dumps({k: v for k, v in i.items() if k != 'rounds'}
                                         if isinstance(i, dict) else i)[:600] for i in items]
+    if report.get('flow'):
+        lines += flow.page(report['flow'], report['rows'])
     text = '\n'.join(lines) + '\n'
     if report.get('audits'):
         import audit                                  # Ariadne's records stay in the one report
@@ -665,7 +679,12 @@ def report(plan, out, options):
     taken_now = not baseline.is_file()
     frozen = freeze(plan, out) if taken_now else json.loads(baseline.read_text())
     plan = dict(plan, frozen=frozen)
-    rows = run_all(plan, options.jobs)
+    try:
+        run = flow.open_run(getattr(options, 'canary_box', None) or out/'canary-box')
+        unrecorded = None
+    except (OSError, ValueError) as error:
+        run, unrecorded = None, str(error)
+    rows = run_all(plan, options.jobs, run=run)
     seen = list(rows)
     out.mkdir(parents=True, exist_ok=True)
     book = graves(plan, out, options, record)
@@ -678,10 +697,10 @@ def report(plan, out, options):
     if options.propose and any(r['status'] == 'red' for r in rows):
         touched = mend(plan, rows, options, record)
         if touched:
-            again = run_all(plan, options.jobs, touched)
+            again = run_all(plan, options.jobs, touched, run)
             rerun = {(r['feature'], r['test']) for r in again}
             rows = [r for r in rows if (r['feature'], r['test']) not in rerun] + again
-            rows = run_all(plan, options.jobs)          # everything once at the end
+            rows = run_all(plan, options.jobs, run=run)  # everything once at the end
     attach_born(plan, rows)
     summary = {s: sum(r['status'] == s for r in rows)
                for s in ('green', 'red', 'hollow', 'not_run')}
@@ -710,6 +729,13 @@ def report(plan, out, options):
     if lost or (graves_now['error'] and graves_now['kept']) or tombstone.not_clear(after):
         result['green'] = False
     result['canary_registry'] = register(result['canaries'], out)
+    try:                                                 # flow is data: it never turns a run red
+        if unrecorded:
+            raise OSError(unrecorded)
+        changed = sum(c['kind'] == 'changed' for c in result['canaries'])
+        result['flow'] = flow.record(run, plan, rows, changed)
+    except Exception as error:
+        result['flow'] = dict(error=f'{type(error).__name__}: {error}'[:300])
     result['frozen'] = 'taken by this run' if taken_now else 'frozen.json'
     result['audits'] = [json.loads(p.read_text()) for p in sorted((out/'audits').glob('*.json'))]
     result['files'] = product_files(plan)
@@ -723,7 +749,7 @@ def main(argv=None):
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('plan')
     parser.add_argument('--out', required=True)
-    for name in ('--propose', '--pick', '--correct', '--rulings', '--tombstones'):
+    for name in ('--propose', '--pick', '--correct', '--rulings', '--tombstones', '--canary-box'):
         parser.add_argument(name)
     parser.add_argument('--author', default='code author')
     parser.add_argument('--jobs', type=int, default=4)
@@ -742,6 +768,7 @@ def main(argv=None):
                           tombstones_not_clear=len(tombstone.not_clear(graves_)),
                           tombstones_pending=sum(t['state'] == 'pending' for t in graves_),
                           model_calls=result['model_calls'],
+                          canary_flow=result['flow'].get('counts') or result['flow'],
                           report=str(Path(options.out)/'report.md'))))
     return 0 if result['green'] else 2
 
