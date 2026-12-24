@@ -1,0 +1,84 @@
+"""The marked samples, run by the suite runner: every firing is written with its test."""
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parents[1]/'skills/legis/scripts'
+sys.path.insert(0, str(SCRIPTS))
+import flow
+import run_suite
+import flow_samples
+
+PY_BUY, PY_EXACT = 'test_cart.Cart.test_buy', 'test_cart.Cart.test_exact'
+FOUR = [('checkout', 'enter'), ('total', 'enter'), ('total', 'loop'), ('total', 'loop')]
+
+
+class Runtime(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.dir = Path(temp.name)
+
+    def marked(self, language, bug=False):
+        source, tests = flow_samples.write(self.dir/language, language, bug)
+        for path in source.iterdir():
+            flow.relay(path)
+        names = {p['key']: (p['function'], p['kind']) for p in flow.scan([source])}
+        return source, tests, names
+
+    def fired(self, log, names):
+        found = {}
+        for line in Path(log).read_text().splitlines():
+            order, ns, test, key = line.split('\t')
+            found.setdefault(test, []).append(names[key])
+        return found
+
+    def check(self, language, ids):
+        buy, exact = ids
+        for bug, extra in ((False, []), (True, [('checkout', 'arm')])):
+            source, tests, names = self.marked(language, bug)
+            module = 'cart.' + language
+            log = self.dir/f'{language}{int(bug)}.log'
+            plain = run_suite.run(tests, source, [module])
+            traced = run_suite.run(tests, source, [module], flow=str(log))
+            self.assertEqual([(c['id'], c['result']) for c in plain],
+                             [(c['id'], c['result']) for c in traced])
+            self.assertEqual({c['id']: c['result'] for c in traced},
+                             {buy: 'passed', exact: 'failed' if bug else 'passed'})
+            self.assertEqual(self.fired(log, names), {buy: FOUR, exact: FOUR + extra})
+
+    def test_python(self):
+        self.check('py', (PY_BUY, PY_EXACT))
+
+    @unittest.skipUnless(os.environ.get('TYPESCRIPT'), 'set TYPESCRIPT')
+    def test_typescript(self):
+        self.check('ts', ('buy', 'exact'))
+
+    def test_shipped_code_runs_without_the_runtime(self):
+        source, _, _ = self.marked('py')
+        done = subprocess.run([sys.executable, '-B', '-c',
+                               'from cart import checkout; print(checkout([2, 3], 10))'],
+                              cwd=source, capture_output=True, text=True)
+        self.assertEqual(done.stdout.strip(), '5', done.stderr)
+
+    def test_a_broken_log_or_runtime_changes_no_result(self):
+        source, tests, _ = self.marked('py')
+        for log in (str(self.dir/'no/such/folder/x.log'), str(self.dir)):
+            found = run_suite.run(tests, source, ['cart.py'], flow=log)
+            self.assertEqual([c['result'] for c in found], ['passed', 'passed'])
+
+    def test_limit(self):
+        source, tests, _ = self.marked('py')
+        log = self.dir/'x.log'
+        os.environ['RHA_FLOW_LIMIT'] = '2'
+        self.addCleanup(os.environ.pop, 'RHA_FLOW_LIMIT')
+        run_suite.run(tests, source, ['cart.py'], flow=str(log))
+        lines = log.read_text().splitlines()
+        self.assertEqual((len(lines), lines[-1]), (3, 'truncated'))
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -21,6 +21,7 @@
 | Janus | Resolves material rival interpretations. |
 | Canary | Registers expected observations, observes actual consumption and reconciles the matrix. |
 | Canary Box | Horus-owned ephemeral session file holding live cursors, tickets and evidence references. |
+| `canary-box/` | Folder of canary firings, both graphs and the run records, written by the central report. `CanaryBox.json` holds no firings. |
 | Reaper | Diagnoses the earliest supported divergence across the settled population. |
 | Flash Healing | Horus commission for the smallest authorized correction at the responsible producer. |
 | Wright Brothers | Preserves blocked continuations, owners and release conditions. |
