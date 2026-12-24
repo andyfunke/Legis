@@ -666,6 +666,11 @@ def page(summary, rows):
                       f"{totals['faults']} faults, named {totals['traversal']['named']} functions; "
                       f"old table credited {totals['old']['credited']} of {totals['faults']}, "
                       f"named {totals['old']['named']} functions"]
+    green = [r for r in rows if r['status'] == 'green' and r.get('flow', {}).get('path')]
+    if green:
+        lines += ['', 'Paths of green tests' + (f' (40 of {len(green)})' if len(green) > 40 else '')
+                  + ':', '']
+        lines += [f"- {r['feature']}/{r['test']}: {r['flow']['path']}" for r in green[:40]]
     for row in rows:
         if row['status'] != 'red' or 'flow' not in row:
             continue

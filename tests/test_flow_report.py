@@ -82,6 +82,7 @@ class Box(unittest.TestCase):
                       'not run 0 · changed tests 0', page)
         self.assertIn(f'### cart/{exact} (red)', page)
         self.assertNotIn(f'### cart/{buy}', page)
+        self.assertIn(f'- cart/{buy}: checkout:enter, total:enter, total:loop ×2', page)
 
         # Both graphs, from the same firings.
         box = out/'canary-box'
