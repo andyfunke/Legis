@@ -56,6 +56,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import run_suite                                                      # noqa: E402
+import inject                                                         # noqa: E402
 import spot_heal                                                      # noqa: E402
 import tombstone                                                      # noqa: E402
 
@@ -147,14 +148,14 @@ def check(feature):
         space = feature.get('workspace')
         normal = run_suite.run(tests, work, feature['modules'], timeout=TIMEOUT, workspace=space)
         try:
-            blank = run_suite.run(tests, work, feature['modules'], blank=True, timeout=TIMEOUT,
-                                  workspace=space)
+            blank = [] if feature.get('blank') is False else run_suite.run(
+                tests, work, feature['modules'], blank=True, timeout=TIMEOUT, workspace=space)
         except (SyntaxError, ValueError) as error:
             blank = []
             if not any(c['result'] == 'failed' for c in normal):
                 return [row(t, 'not_run', p, f'blank check failed: {error}')
                         for t, p in known.items()]
-        hollow = not any(c['result'] == 'failed' for c in blank)
+        hollow = feature.get('blank') is not False and not any(c['result'] == 'failed' for c in blank)
         rows, seen, broken = [], set(), {}
         for case in normal:
             if case['id'].startswith('unittest.loader.'):
@@ -285,7 +286,10 @@ def heal_one(feature, rows, row, options):
             if owner:
                 target = Path(owner)/relative
                 before = sha(target)
-                target.write_bytes((work/'src'/relative).read_bytes())
+                try:
+                    inject.write_changed(target, (work/'src'/relative).read_bytes())
+                except inject.Stop as stop:
+                    return dict(result, status='set_aside', why='injector stopped: ' + stop.why)
                 result['edit'] = dict(op='horus.flash', feature=feature['name'], by='spot heal',
                                       file=str(target.resolve()), before=before, after=sha(target))
             else:

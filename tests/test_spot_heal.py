@@ -159,6 +159,24 @@ class Python(Planted, unittest.TestCase):
         self.assertEqual((record['status'], record['node']), ('healed', 'app/money.py::total'), record)
 
 
+class PythonWindows(Python):
+    """The same planted fault in a file that uses Windows line endings."""
+
+    def setUp(self):
+        super().setUp()
+        for name, text in self.files.items():
+            (self.root/name).write_bytes(text.replace('\n', '\r\n').encode())
+
+    def test_a_repair_keeps_every_line_ending(self):
+        path = self.root/'app/money.py'
+        record = self.heal(['right'])
+        self.assertEqual(record['status'], 'healed', record)
+        data = path.read_bytes()
+        self.assertIn(b'sum(helper(item) for item in items)', data)
+        self.assertEqual(data.count(b'\n'), data.count(b'\r\n'), 'a bare line feed was left in the file')
+        self.assertEqual(data.count(b'\r'), data.count(b'\r\n'))
+
+
 @unittest.skipUnless(os.environ.get('TYPESCRIPT') and shutil.which('node'), 'needs node and TYPESCRIPT')
 class TypeScript(Planted, unittest.TestCase):
     language, files = 'typescript', TYPESCRIPT

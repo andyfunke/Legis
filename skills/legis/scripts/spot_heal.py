@@ -30,6 +30,8 @@ import textwrap
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import inject                                                         # noqa: E402
 SKIP = shutil.ignore_patterns('node_modules', '.git', '__pycache__')
 
 TRACER = '''
@@ -372,7 +374,10 @@ def heal(root, failing, suite, tests, propose, readers=None, pick=None, node=Non
             why = trial(root, rel, text, checks, tests)
             if why is None:
                 attempts.append(dict(patch=patch, disposition='accepted'))
-                (root/rel).write_bytes(text.encode())
+                try:
+                    inject.write_changed(root/rel, text.encode())
+                except inject.Stop as stop:
+                    return dict(record, status='set_aside', why='injector stopped: ' + stop.why)
                 return dict(record, status='healed')
             attempts.append(dict(patch=patch, disposition='failed', why=why))
             failed.append(dict(patch=patch, why=why))
