@@ -104,6 +104,19 @@ class Inject(unittest.TestCase):
         (self.root/'c.json').write_text(json.dumps([ch('k9', 'a.py', 'zzz', 'y')]))
         self.assertEqual(I.main([str(self.root), str(self.root/'c.json')]), 2)
 
+    def test_overlapping_old_text_counts_as_more_than_once(self):
+        self.put('a.txt', b'aaaa\n')
+        with self.assertRaises(I.Stop) as stop:
+            I.apply_group(self.root, [ch('k', 'a.txt', 'aaa', 'b')])
+        self.assertIn('found 2 times', stop.exception.why)
+        self.assertEqual(self.get('a.txt'), b'aaaa\n')
+
+    def test_two_names_for_one_file_are_applied_in_order_and_written_once(self):
+        (self.root/'sub').mkdir()
+        self.put('a', b'x=1\ny=1\n')
+        I.apply_group(self.root, [ch('k1', 'a', 'x=1', 'x=2'), ch('k2', 'sub/../a', 'y=1', 'y=2')])
+        self.assertEqual(self.get('a'), b'x=2\ny=2\n')
+
 
 if __name__ == '__main__':
     unittest.main()

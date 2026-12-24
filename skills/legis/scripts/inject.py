@@ -65,6 +65,15 @@ def sha(text):
     return hashlib.sha256(text.encode('utf-8')).hexdigest()
 
 
+def count(text, old):
+    """How many times old occurs, counting overlapping matches ('aa' is in 'aaa' twice)."""
+    found, at = 0, text.find(old)
+    while at != -1:
+        found += 1
+        at = text.find(old, at + 1)
+    return found
+
+
 def inject(text, changes):
     """-> (new text, one record per change). Raises Stop; writes nothing."""
     style, records = line_ending(text), []
@@ -76,7 +85,7 @@ def inject(text, changes):
         if old == '':
             at = len(text)
         else:
-            found = text.count(old)
+            found = count(text, old)
             if found != 1:
                 raise Stop(key, f'old text found {found} times in {change.get("file", "the file")}'
                                 ' (it must be found exactly once)')
@@ -129,7 +138,7 @@ def apply_group(root, changes):
     """Prove every change of the group, then swap each touched file in whole. -> records."""
     root, files, records = Path(root), {}, []
     for change in changes:                                     # all proofs first, in memory
-        path = root/change['file']
+        path = (root/change['file']).resolve()           # one entry per real file, whatever name it came by
         if path not in files:
             text = read(path, change['key'])
             if text is None and change['old'] != '':
