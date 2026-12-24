@@ -154,13 +154,6 @@ class Report(unittest.TestCase):
         self.assertEqual(rows['d', 'test_hollow.T.test_true'], 'hollow')
         self.assertEqual(rows['e', 'test_absent.T.test_g'], 'not_run')
 
-    def test_a_feature_that_says_blank_false_is_not_checked_for_hollow_tests(self):
-        self.feature('d', 'hollow', 'f', 'def f():\n    return 1\n', [('true', 'self.assertTrue(True)')])
-        self.plan['features'][-1]['blank'] = False
-        self.plan['edges'] = []
-        rows = {(r['feature'], r['test']): r['status'] for r in self.run_report(propose=False)['rows']}
-        self.assertEqual(rows['d', 'test_hollow.T.test_true'], 'green')
-
     @unittest.skipUnless(os.environ.get('TYPESCRIPT'), 'needs TYPESCRIPT')
     def test_a_typescript_red_is_reported_with_its_error_and_healed(self):
         self.write(self.dir/'t/src/sum.ts',

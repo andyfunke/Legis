@@ -148,14 +148,14 @@ def check(feature):
         space = feature.get('workspace')
         normal = run_suite.run(tests, work, feature['modules'], timeout=TIMEOUT, workspace=space)
         try:
-            blank = [] if feature.get('blank') is False else run_suite.run(
-                tests, work, feature['modules'], blank=True, timeout=TIMEOUT, workspace=space)
+            blank = run_suite.run(tests, work, feature['modules'], blank=True, timeout=TIMEOUT,
+                                  workspace=space)
         except (SyntaxError, ValueError) as error:
             blank = []
             if not any(c['result'] == 'failed' for c in normal):
                 return [row(t, 'not_run', p, f'blank check failed: {error}')
                         for t, p in known.items()]
-        hollow = feature.get('blank') is not False and not any(c['result'] == 'failed' for c in blank)
+        hollow = not any(c['result'] == 'failed' for c in blank)
         rows, seen, broken = [], set(), {}
         for case in normal:
             if case['id'].startswith('unittest.loader.'):
