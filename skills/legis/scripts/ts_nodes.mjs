@@ -51,9 +51,12 @@ function fingerprint(root) {
 function outline(text) {
   const source = parse(text);
   const found = [];
-  const visit = (n) => {
+  const visit = (n, outer) => {
     const hit = named(n);
     if (hit) {
+      // The name canary sites use, so both graphs can be compared.
+      const qualified = outer ? outer + '.' + hit.name : hit.name;
+      outer = qualified;
       const calls = [];
       const inner = (c) => {
         if (ts.isCallExpression(c)) {
@@ -65,12 +68,12 @@ function outline(text) {
       inner(hit.node);
       const start = hit.holder.getStart(), end = hit.holder.getEnd();
       found.push({
-        name: hit.name, start, end, calls, fingerprint: fingerprint(hit.holder),
+        name: hit.name, qualified, start, end, calls, fingerprint: fingerprint(hit.holder),
         line: source.getLineAndCharacterOfPosition(start).line + 1,
         endLine: source.getLineAndCharacterOfPosition(end).line + 1,
       });
     }
-    ts.forEachChild(n, visit);
+    ts.forEachChild(n, (c) => visit(c, outer));
   };
   visit(source);
   return { nodes: found, errors: source.parseDiagnostics.map((d) => String(ts.flattenDiagnosticMessageText(d.messageText, ' '))) };
