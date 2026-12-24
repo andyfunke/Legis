@@ -168,7 +168,9 @@ def write_changed(path, new_bytes, key='heal'):
     """Write new_bytes over the file at the smallest size. For the repairs the heal loop makes."""
     path = Path(path)
     old, new = read(path, key), new_bytes.decode('utf-8')
-    return apply_group(path.parent, [dict(key=key, file=path.name, old=old, new=new)]) if old else None
+    if old is None or old == new:                      # a missing file is the caller's to create; nothing to change
+        return None
+    return apply_group(path.parent, [dict(key=key, file=path.name, old=old, new=new)])
 
 
 def main(argv=None):

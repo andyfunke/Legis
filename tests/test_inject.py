@@ -117,6 +117,11 @@ class Inject(unittest.TestCase):
         I.apply_group(self.root, [ch('k1', 'a', 'x=1', 'x=2'), ch('k2', 'sub/../a', 'y=1', 'y=2')])
         self.assertEqual(self.get('a'), b'x=2\ny=2\n')
 
+    def test_write_changed_fills_an_empty_file(self):
+        self.put('e.txt', b'')
+        I.write_changed(self.root/'e.txt', b'x=1\n')
+        self.assertEqual(self.get('e.txt'), b'x=1\n')
+
 
 if __name__ == '__main__':
     unittest.main()
