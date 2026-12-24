@@ -109,10 +109,16 @@ def inject(text, changes):
     return text, records
 
 
+def process_umask():
+    mask = os.umask(0)
+    os.umask(mask)
+    return mask
+
+
 def swap(path, data):
     """Write a copy beside the file and replace the file with it in one step."""
     path = Path(path)
-    mode = path.stat().st_mode & 0o7777 if path.exists() else 0o644
+    mode = path.stat().st_mode & 0o7777 if path.exists() else 0o666 & ~process_umask()
     handle, temp = tempfile.mkstemp(dir=path.parent, prefix='.' + path.name + '.', suffix='.inject')
     try:
         with os.fdopen(handle, 'wb') as out:
