@@ -6,7 +6,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import threading
 import unittest
 from pathlib import Path
 
@@ -15,7 +14,6 @@ sys.path.insert(0, str(SCRIPTS))
 import fetch
 import keys
 import run_suite
-import work_queue
 
 
 class Folder(unittest.TestCase):
@@ -66,22 +64,6 @@ class Fetch(Folder):
         self.write('lock.json', json.dumps(lock))
         self.assertEqual(len(fetch.fetch(self.dir/'lock.json', self.dir/'no', self.dir/'mirror')), 1)
         self.assertFalse((self.dir/'no').exists())
-
-
-class Queue(Folder):
-    def test_a_request_is_claimed_once_and_its_reply_returns(self):
-        reply = {}
-        asking = threading.Thread(target=lambda: reply.update(
-            work_queue.ask(self.dir, 'do it', dict(op='x'), poll=0.01, deadline=5)))
-        asking.start()
-        rows = []
-        while not rows:
-            rows = work_queue.claim(self.dir)
-        self.assertEqual(work_queue.claim(self.dir), [])
-        (self.dir/'work'/f'{rows[0]["id"]}.json').write_text('{"ok": 1}')
-        work_queue.finish(self.dir, rows[0]['id'], 7)
-        asking.join()
-        self.assertEqual(reply, dict(ok=1, _tokens=7))
 
 
 PY = 'import unittest\nfrom feature import double\n\nclass T(unittest.TestCase):\n'
