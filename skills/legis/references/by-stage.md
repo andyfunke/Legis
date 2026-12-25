@@ -51,14 +51,14 @@ Names and keys only. Read an entry with `book.py cut book.md KEY`.
 - in universe `book:1002200c200200000000` from chiron.install.universe `book:10022004200200000000`
 - in packets `book:1002200c200300000000` from legis.admit.slice `book:10022012200300000000`
 - in decision `book:1002200c200400000000` from ada.checkpoint.decision `book:10022001200300000000`
-- out frame `book:1002200c200500000000` to ada.checkpoint.instruction `book:10022001200100000000`, canary.observe.placement `book:10022003200100000000`
+- out frame `book:1002200c200500000000` to ada.checkpoint.instruction `book:10022001200100000000`
 - out keys `book:1002200c200600000000` to host
 - out note `book:1002200c200700000000` to owner
 
 ### ada.checkpoint `book:10022001000000000000`
 
 - in instruction `book:10022001200100000000` from horus.dispatch.frame `book:1002200c200500000000`
-- in evidence `book:10022001200200000000` from canary.observe.matrix `book:10022003200300000000`, jacquard.rubric.rows `book:10022010200200000000`, reaper.inquire.finding `book:1002201a200300000000`
+- in evidence `book:10022001200200000000` from jacquard.rubric.rows `book:10022010200200000000`, ariadne.audit.ruling `book:10022002200b00000000`
 - out decision `book:10022001200300000000` to horus.dispatch.decision `book:1002200c200400000000`
 
 ### horus.run_suite `book:1002200e000000000000`
@@ -68,7 +68,7 @@ Names and keys only. Read an entry with `book.py cut book.md KEY`.
 - in plan `book:1002200e200300000000` from host
 - out report `book:1002200e200400000000` to ariadne.audit.report `book:10022002200200000000`, owner
 - out red `book:1002200e200500000000` to horus.spot_heal.red `book:1002200f200100000000`
-- out canaries `book:1002200e200600000000` to ariadne.audit.canaries `book:10022002200300000000`, owner
+- out faults `book:1002200e200600000000` to ariadne.audit.faults `book:10022002200300000000`, owner
 
 ### horus.spot_heal `book:1002200f000000000000`
 
@@ -78,7 +78,7 @@ Names and keys only. Read an entry with `book.py cut book.md KEY`.
 
 ### horus.heal `book:1002200d000000000000`
 
-- in finding `book:1002200d200100000000` from reaper.inquire.finding `book:1002201a200300000000`
+- in finding `book:1002200d200100000000` from ariadne.audit.ruling `book:10022002200b00000000`
 - in ruling `book:1002200d200200000000` from horus.audit_ruling.allowed `book:1002200b200200000000`
 - out revision `book:1002200d200300000000` to horus.dispatch.rail `book:1002200c200100000000`
 
@@ -171,31 +171,19 @@ Names and keys only. Read an entry with `book.py cut book.md KEY`.
 
 ## Watch and diagnose
 
-### canary.observe `book:10022003000000000000`
-
-- in placement `book:10022003200100000000` from horus.dispatch.frame `book:1002200c200500000000`
-- in read `book:10022003200200000000` from host
-- out matrix `book:10022003200300000000` to ada.checkpoint.evidence `book:10022001200200000000`, reaper.inquire.matrix `book:1002201a200100000000`
-
-### reaper.inquire `book:1002201a000000000000`
-
-- in matrix `book:1002201a200100000000` from canary.observe.matrix `book:10022003200300000000`
-- in ruling `book:1002201a200200000000` from ariadne.audit.ruling `book:10022002200b00000000`
-- out finding `book:1002201a200300000000` to ada.checkpoint.evidence `book:10022001200200000000`, horus.heal.finding `book:1002200d200100000000`
-
 ### ariadne.audit `book:10022002000000000000`
 
 - in session `book:10022002200100000000` from horus
 - in report `book:10022002200200000000` from horus.run_suite.report `book:1002200e200400000000`, horus.spot_heal.status `book:1002200f200200000000`
-- in canaries `book:10022002200300000000` from horus.run_suite.canaries `book:1002200e200600000000`
+- in faults `book:10022002200300000000` from horus.run_suite.faults `book:1002200e200600000000`
 - in spec `book:10022002200400000000` from legis.admit.slice `book:10022012200300000000`
 - in ast `book:10022002200500000000` from horus
 - in asked `book:10022002200600000000` from owner
 - out state `book:10022002200700000000` to owner
-- out canary_status `book:10022002200800000000` to owner
+- out check_status `book:10022002200800000000` to owner
 - out class `book:10022002200900000000` to owner
 - out next_action `book:10022002200a00000000` to owner, horus
-- out ruling `book:10022002200b00000000` to horus.audit_ruling.record `book:1002200b200100000000`, reaper.inquire.ruling `book:1002201a200200000000`
+- out ruling `book:10022002200b00000000` to horus.audit_ruling.record `book:1002200b200100000000`, ada.checkpoint.evidence `book:10022001200200000000`, horus.heal.finding `book:1002200d200100000000`
 
 ### examiner.independent `book:10022005000000000000`
 

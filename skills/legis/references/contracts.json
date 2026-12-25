@@ -74,10 +74,6 @@
    "kind": "files",
    "text": "Name every file you wrote or changed, by absolute path."
   },
-  "F.canary": {
-   "io": "out",
-   "kind": "files"
-  },
   "C.frozen": {
    "io": "out",
    "kind": "spec",
@@ -170,25 +166,20 @@
    "kind": "evidence",
    "text": "Reply the reference of the stored record of what the recipient received."
   },
-  "reaper.findings": {
+  "audit.findings": {
    "io": "out",
    "kind": "shape",
    "text": "Reply findings with owners, or no_material_defect true. Grant no repair."
   },
-  "reaper.grant": {
+  "audit.finding": {
    "io": "out",
-   "kind": "authority",
-   "text": "Reply finding, grant, the owner of the child and original_revision."
+   "kind": "shape",
+   "text": "Reply finding, the owner of the child and original_revision. Grant no repair: Horus grants it."
   },
-  "canary.reader": {
+  "reader.observed": {
    "io": "out",
    "kind": "shape",
    "text": "Reply the reader observed and the stored record of the read."
-  },
-  "canary.matrix": {
-   "io": "out",
-   "kind": "shape",
-   "text": "Reply the settled matrix; at JOIN clear true."
   },
   "reopen.readers": {
    "io": "out",
@@ -617,53 +608,12 @@
    "reply": {},
    "contracts": []
   },
-  "canary.expected": {
-   "instruction": "Reply `value` as the frame asks.",
-   "reply": {},
-   "contracts": []
-  },
-  "canary.actual": {
-   "instruction": "Reply `reader`: the reader you observed and `receipt`: the stored receipt of the actual read.",
-   "reply": {
-    "reader": {
-     "type": "nonempty_str",
-     "required": true,
-     "meaning": "the reader observed; it must be the reader of this step's scope"
-    },
-    "receipt": {
-     "type": "nonempty_str",
-     "required": true,
-     "meaning": "the stored receipt of the read"
-    }
-   },
-   "contracts": [
-    "canary.reader"
-   ]
-  },
-  "canary.settle": {
-   "instruction": "Reply `matrix`: the settled expected-against-observed matrix; at the JOIN reply `clear`: true only when nothing is open.",
-   "reply": {
-    "matrix": {
-     "type": "any",
-     "required": true,
-     "meaning": "the settled matrix"
-    },
-    "clear": {
-     "type": "bool",
-     "required": true,
-     "meaning": "at the JOIN: true when clear"
-    }
-   },
-   "contracts": [
-    "canary.matrix"
-   ]
-  },
   "janus.compare": {
    "instruction": "Compare the rival readings and reply `value`: the work all survivors share and one discriminating observation, or a hold.",
    "reply": {},
    "contracts": []
   },
-  "reaper.inquire": {
+  "ariadne.audit": {
    "instruction": "Name the defects you find, each with the card that owns it. Reply `findings`: [{id, owner}] with owner one of the cards, or `no_material_defect`: true when there is none. Grant no repair.",
    "reply": {
     "findings": {
@@ -678,20 +628,15 @@
     }
    },
    "contracts": [
-    "reaper.findings"
+    "audit.findings"
    ],
    "healing": {
-    "instruction": "Name the defect the child card was suspended on and grant its repair. Reply finding, grant, owner (the child card) and original_revision (the frame revision).",
+    "instruction": "Name the defect the child card was suspended on. Reply finding, owner (the child card) and original_revision (the frame revision). Grant no repair: Horus grants it.",
     "reply": {
      "finding": {
       "type": "nonempty_str",
       "required": true,
       "meaning": "finding"
-     },
-     "grant": {
-      "type": "nonempty_str",
-      "required": true,
-      "meaning": "grant"
      },
      "owner": {
       "type": "nonempty_str",
@@ -705,7 +650,7 @@
      }
     },
     "contracts": [
-     "reaper.grant"
+     "audit.finding"
     ]
    }
   },
@@ -731,7 +676,6 @@
    "contracts": [
     "A.author",
     "F.files",
-    "F.canary",
     "C.frozen",
     "flash.revision"
    ]
@@ -840,7 +784,6 @@
    "contracts": [
     "A.author",
     "F.files",
-    "F.canary",
     "C.frozen"
    ]
   },
@@ -1032,7 +975,6 @@
    "contracts": [
     "A.author",
     "F.files",
-    "F.canary",
     "C.frozen"
    ]
   },
@@ -1062,9 +1004,22 @@
    "contracts": []
   },
   "reader.execute": {
-   "instruction": "Reply `value` as the frame asks.",
-   "reply": {},
-   "contracts": []
+   "instruction": "Reply `value` as the frame asks. Reply `reader`: the reader you observed and `receipt`: the stored receipt of the actual read.",
+   "reply": {
+    "reader": {
+     "type": "nonempty_str",
+     "required": true,
+     "meaning": "the reader observed; it must be the reader of this step's scope"
+    },
+    "receipt": {
+     "type": "nonempty_str",
+     "required": true,
+     "meaning": "the stored receipt of the read"
+    }
+   },
+   "contracts": [
+    "reader.observed"
+   ]
   },
   "ada.rejoin": {
    "instruction": "Return to the suspended caller. Reply caller_ticket and healing_run.",
@@ -1102,7 +1057,6 @@
     "A.author",
     "repair.independent",
     "F.files",
-    "F.canary",
     "C.frozen"
    ]
   },

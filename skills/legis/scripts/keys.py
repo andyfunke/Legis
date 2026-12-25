@@ -59,17 +59,6 @@ class Store:
             handle.write(json.dumps([key, name]) + '\n')
         return key
 
-    def learn(self, key, name):
-        """Name a key that was numbered elsewhere, as flow.py numbers the markers in a file."""
-        at = self.hashing.position(key)
-        with self.lock:
-            taken = self.names.get((at['parent'], at['kind'], name))
-            if taken not in (None, key):                       # two of one name under one parent
-                name = f"{name} {at['number']}"
-                taken = self.names.get((at['parent'], at['kind'], name))
-            if taken != key:
-                self.write(self.names.learn(key, name), name)
-
     def revision(self, text):
         return self.hashing.revision(dict(text=text))
 

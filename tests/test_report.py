@@ -173,18 +173,28 @@ class Report(unittest.TestCase):
         self.assertTrue(found['green'], found)
         self.assertIn('a + b', (self.dir/'t/src/sum.ts').read_text())
 
-    def test_one_edited_frozen_test_and_one_red_raise_exactly_two_canaries(self):
+    def test_one_edited_frozen_test_and_one_red_are_exactly_two_faults(self):
         self.green_pair(add='a - b', twice='a * 2')
         report.freeze(self.plan, self.dir/'out')
         path = self.dir/'b/tests/test_twice.py'
         path.write_text(path.read_text().replace('double(2), 4', 'double(3), 6'))
         self.plan['edits'] = [dict(file=str(path), by='judge-7', step='build_gate')]
         found = self.run_report(propose=False)
-        got = sorted((c['kind'], c['feature'], c['by'], c['step']) for c in found['canaries'])
+        got = sorted((c['kind'], c['feature'], c['by'], c['step']) for c in found['faults'])
         self.assertEqual(got, [('changed', 'b', 'judge-7', 'build_gate'),
                                ('red', 'a', 'coder', 'central report')])
-        self.assertTrue(all(c['key'] for c in found['canaries']))
-        self.assertIn('Canaries (2)', (self.dir/'out/report.md').read_text())
+        self.assertTrue(all(c['key'] for c in found['faults']))
+        self.assertIn('Faults (2)', (self.dir/'out/report.md').read_text())
+
+    def test_a_red_whose_error_names_no_product_line_is_placed_where_the_test_went_last(self):
+        self.green_pair(twice='a + 1')
+        path = self.dir/'b/tests/test_twice.py'
+        path.write_text(path.read_text().replace('        self.assertEqual(double(2), 4)', '''\
+        self.addCleanup(add, 1, 1)
+        self.assertEqual(double(2), 4)''').replace('import double', 'import add, double'))
+        row = next(r for r in self.run_report(propose=False)['rows'] if r['status'] == 'red')
+        self.assertEqual((row['feature'], row['file'], row['line']), ('b', 'toy/twice.py', 4), row)
+        self.assertEqual(row['trail'], ['toy/adds.py::add', 'toy/twice.py::double'])
 
     def test_only_admitted_tests_and_no_open_sentence_make_a_green_report(self):
         self.green_pair()

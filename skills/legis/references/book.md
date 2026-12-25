@@ -84,8 +84,8 @@ Cut one entry with `book.py cut`, check them all with `book.py check`.
 <!-- begin book:10022001200300000000@ef2e78ad6b5ae74350089520a9bb030aa79a0f399f5e933e33b4e123fb463470 -->
 {"kind":"out","name":"ada.checkpoint.decision","op":"ada.checkpoint","src":"lovelace@ad7087a:skills/lovelace/SKILL.md:76","values":["dispatch","accept","repeat","heal","blocked","released","stall","material_rivals","terminal_hold","descendants_required"]}
 <!-- end book:10022001200300000000 -->
-<!-- begin book:10022002000000000000@1c30ecdd8a11dffefc0e544c53f2ae29936fd92a2795c6e0fceb97283f442ff0 -->
-{"does":"Say what happened when a run stops, from witnesses only. Never repairs.","kind":"op","name":"ariadne.audit","patron":"Ariadne","src":"ariadne@6931d30:skills/ariadne/SKILL.md:8"}
+<!-- begin book:10022002000000000000@de0808a5c2c3ef7a10c25025b7430628b3e2f0dc66e2ac1d6da9c6dd0a6ae3db -->
+{"does":"Say what broke first and which epoch owns it, at every cut, in Healing and when a run stops, from witnesses only. Never repairs.","kind":"op","name":"ariadne.audit","patron":"Ariadne","src":"ariadne@6931d30:skills/ariadne/SKILL.md:8"}
 <!-- end book:10022002000000000000 -->
 <!-- begin book:10022002200100000000@006c2a24d7575b22e76822b4f27dda5dced18f68cda6996acc4146ff2efd48e6 -->
 {"kind":"in","name":"ariadne.audit.session","op":"ariadne.audit","outside":["horus"],"src":"ariadne@6931d30:skills/ariadne/SKILL.md:8","type":"stopped session state"}
@@ -93,8 +93,8 @@ Cut one entry with `book.py cut`, check them all with `book.py check`.
 <!-- begin book:10022002200200000000@895cad8d03e07bd6e180c4480ff46b2ef47d8e4e3639c23d9160a01d457658b4 -->
 {"kind":"in","name":"ariadne.audit.report","op":"ariadne.audit","src":"ariadne@6931d30:skills/ariadne/SKILL.md:8","type":"central report"}
 <!-- end book:10022002200200000000 -->
-<!-- begin book:10022002200300000000@24a70ca959ae2df9a4535c2f3721db5e36d147aef6c2957b5552f7a0ceefaf0c -->
-{"kind":"in","name":"ariadne.audit.canaries","op":"ariadne.audit","src":"ariadne@6931d30:skills/ariadne/SKILL.md:8","type":"canary records"}
+<!-- begin book:10022002200300000000@671d2cbd8644ff17f779c03e0604e8bfd8ba8e850e8e867a4c4952fbf404f122 -->
+{"kind":"in","name":"ariadne.audit.faults","op":"ariadne.audit","src":"ariadne@6931d30:skills/ariadne/SKILL.md:8","type":"faults of the central report"}
 <!-- end book:10022002200300000000 -->
 <!-- begin book:10022002200400000000@09661cb323bfd6f04f2a9009a56c03d4ae64f8e84ee06bdbd6292729d39ceeaa -->
 {"kind":"in","name":"ariadne.audit.spec","op":"ariadne.audit","src":"ariadne@6931d30:skills/ariadne/SKILL.md:8","type":"spec slices"}
@@ -108,8 +108,8 @@ Cut one entry with `book.py cut`, check them all with `book.py check`.
 <!-- begin book:10022002200700000000@19e4d8d8c92589e37f6957490c63225bafabb27b4055370c50e2da2adf5da99b -->
 {"kind":"out","name":"ariadne.audit.state","op":"ariadne.audit","outside":["owner"],"src":"ariadne@6931d30:skills/ariadne/SKILL.md:29","values":["Running","Deadlocked","Dropped","Timed-Out-Unreconciled","Silent-Complete"]}
 <!-- end book:10022002200700000000 -->
-<!-- begin book:10022002200800000000@15250b057ac531b611708d6cd84666086df783cdbb3c76e117db5dc8cc209f53 -->
-{"kind":"out","name":"ariadne.audit.canary_status","op":"ariadne.audit","outside":["owner"],"src":"ariadne@6931d30:skills/ariadne/SKILL.md:51","values":["Valid-Green","Valid-Red","Non-Discriminating","Stale","Blocked","Missing"]}
+<!-- begin book:10022002200800000000@4cb2364a3ffa68ebf84828516474fd40d86a2def9a3db961dd0bfaabdd36d240 -->
+{"kind":"out","name":"ariadne.audit.check_status","op":"ariadne.audit","outside":["owner"],"src":"ariadne@6931d30:skills/ariadne/SKILL.md:51","values":["Valid-Green","Valid-Red","Non-Discriminating","Stale","Blocked","Missing"]}
 <!-- end book:10022002200800000000 -->
 <!-- begin book:10022002200900000000@9899e6a5f21d11b037bad0e71f1ef926e24193ac701e24716f555302173dbce5 -->
 {"kind":"out","name":"ariadne.audit.class","op":"ariadne.audit","outside":["owner"],"src":"ariadne@6931d30:skills/ariadne/SKILL.md:63","values":["Spec Hole (Undisclosed)","Spec Hole (Undetermined)","Regression (Direct)","Regression (Collateral)","Never-Built","Evidence Defect","Substrate Drift","Open"]}
@@ -120,18 +120,6 @@ Cut one entry with `book.py cut`, check them all with `book.py check`.
 <!-- begin book:10022002200b00000000@8113a4c72b887f3b0072438c1c96050f7df53a1009f731029758c2da98e960d9 -->
 {"kind":"out","name":"ariadne.audit.ruling","op":"ariadne.audit","src":"ariadne@6931d30:skills/ariadne/SKILL.md:96","type":"the whole record"}
 <!-- end book:10022002200b00000000 -->
-<!-- begin book:10022003000000000000@3dce8f6ec17fe32ab6112187cf2accb479e88edf72e1ca50965bc86d9dbc5c8d -->
-{"does":"Expected reads against actual reads at each consumption.","kind":"op","name":"canary.observe","patron":"Canary","src":"canary@7a5ff87:skills/canary/SKILL.md:13"}
-<!-- end book:10022003000000000000 -->
-<!-- begin book:10022003200100000000@913e74a17641743e783fcbdb2ec2c9568ba5614f89c1457f614083643d52b682 -->
-{"kind":"in","name":"canary.observe.placement","op":"canary.observe","src":"canary@7a5ff87:skills/canary/SKILL.md:12","type":"producer, recipient, expected effect, revision"}
-<!-- end book:10022003200100000000 -->
-<!-- begin book:10022003200200000000@5506e6f97efa33b2dfddde4592c2ac857c94a3a473edd92e8a0db90c5fce70f5 -->
-{"kind":"in","name":"canary.observe.read","op":"canary.observe","outside":["host"],"src":"canary@7a5ff87:skills/canary/SKILL.md:15","type":"exact bytes the real recipient read"}
-<!-- end book:10022003200200000000 -->
-<!-- begin book:10022003200300000000@defc3d81f4a940d7c6232a2b813156b757d8735e854fa632176cbfe0d61f1ef7 -->
-{"kind":"out","name":"canary.observe.matrix","op":"canary.observe","src":"canary@7a5ff87:skills/canary/SKILL.md:20","type":"missing, failed, unexpected and qualified placements"}
-<!-- end book:10022003200300000000 -->
 <!-- begin book:10022004000000000000@98a4227345b7bc13e2e6ab0fe21eaa8ce26f3c08fad07f62d41fcd9a330e9db3 -->
 {"does":"Verify and bind the pinned Patrons and the instruction book.","kind":"op","name":"chiron.install","patron":"Chiron","src":"chiron-constellation@e9c387e:skills/chiron-constellation/SKILL.md:8"}
 <!-- end book:10022004000000000000 -->
@@ -276,8 +264,8 @@ Cut one entry with `book.py cut`, check them all with `book.py check`.
 <!-- begin book:1002200e200500000000@499e296bff1d672d74174c17c1871f0f8cef9760df78c7cd137da6d68f615ecf -->
 {"kind":"out","name":"horus.run_suite.red","op":"horus.run_suite","src":"legis@4b6ac84:skills/legis/scripts/report.py:3","type":"failing test, error and code it touches"}
 <!-- end book:1002200e200500000000 -->
-<!-- begin book:1002200e200600000000@c647368b0efbfcbb9db8643a53f006d03679e4c5861cfb89b1c68c1346b76949 -->
-{"kind":"out","name":"horus.run_suite.canaries","op":"horus.run_suite","outside":["owner"],"src":"legis@4b6ac84:skills/legis/scripts/report.py:12","values":["red","missing","changed"]}
+<!-- begin book:1002200e200600000000@01bdbe174a3a07e0ae0096a5a077083b6c9fd8c78456741389a7b996c83c2e2d -->
+{"kind":"out","name":"horus.run_suite.faults","op":"horus.run_suite","outside":["owner"],"src":"legis@4b6ac84:skills/legis/scripts/report.py:12","values":["red","missing","changed"]}
 <!-- end book:1002200e200600000000 -->
 <!-- begin book:1002200f000000000000@bc9020dd6295b790ef97ca567fdca63f81ca41dc3a4ab55a2a313347c5c96c0a -->
 {"does":"Find the failing function, try small patches, keep one that passes.","kind":"op","name":"horus.spot_heal","patron":"Legis script","src":"legis@4b6ac84:skills/legis/scripts/spot_heal.py:1"}
@@ -417,18 +405,6 @@ Cut one entry with `book.py cut`, check them all with `book.py check`.
 <!-- begin book:10022019200300000000@b327d84ca4be11d35f21c0ac09c4a306f69254353de53be3ec92235c6a1a7cba -->
 {"kind":"out","name":"megistus.up.support","op":"megistus.up","outside":["owner"],"src":"trismegistus@25a93b3:skills/trismegistus/references/trismegistus.md:65","type":"evidence that the claim holds"}
 <!-- end book:10022019200300000000 -->
-<!-- begin book:1002201a000000000000@232a8fba115719959a6c04f4f5b1cc9c4f86f56396023cee6453c503373fc12f -->
-{"does":"Earliest supported divergence over the whole settled population.","kind":"op","name":"reaper.inquire","patron":"Reaper","src":"reaper@95832e2:skills/reaper/SKILL.md:12"}
-<!-- end book:1002201a000000000000 -->
-<!-- begin book:1002201a200100000000@91b223fab8ef17c45a36eb26f7cbcd26c0f5f6cf88bf6a833e7aead94df4af12 -->
-{"kind":"in","name":"reaper.inquire.matrix","op":"reaper.inquire","src":"reaper@95832e2:skills/reaper/SKILL.md:12","type":"complete observation matrix"}
-<!-- end book:1002201a200100000000 -->
-<!-- begin book:1002201a200200000000@b31d900e0dceb825aceaf7575dc6efa2d8b9021de0f5178d163bee8637794f28 -->
-{"kind":"in","name":"reaper.inquire.ruling","op":"reaper.inquire","src":"reaper@95832e2:skills/reaper/SKILL.md:15","type":"an Ariadne ruling, when one exists"}
-<!-- end book:1002201a200200000000 -->
-<!-- begin book:1002201a200300000000@8924a1aba43e2fe4a319f5ef915c339ca1c85ca31a74ada7e3d9d21e44ffb7a2 -->
-{"kind":"out","name":"reaper.inquire.finding","op":"reaper.inquire","src":"reaper@95832e2:skills/reaper/SKILL.md:18","type":"smallest corrective proposal with owner and keys"}
-<!-- end book:1002201a200300000000 -->
 <!-- begin book:1002201b000000000000@8ba7b0c1ad656fec17e5ab91b8c16a7f52216613234911771655427815997945 -->
 {"does":"Commit an approved passing patch once, with its receipt.","kind":"op","name":"supergit.complete","patron":"Supergit","src":"supergit@ec1e062:skills/supergit/references/doctrine.md:102"}
 <!-- end book:1002201b000000000000 -->
@@ -477,15 +453,6 @@ Cut one entry with `book.py cut`, check them all with `book.py check`.
 <!-- begin book:10042002000000000000@1142171fe966a2290b89ca283a22a03b4e71153e06483573682f956436cf104b -->
 {"from":"book:10022002200b00000000@8113a4c72b887f3b0072438c1c96050f7df53a1009f731029758c2da98e960d9","kind":"edge","name":"ariadne.audit.ruling to horus.audit_ruling.record","recipient":"book:1002200b000000000000@aa8e22a35032c797ae6df0de433c4f570923f501792958e673332f6b711d3c73","to":"book:1002200b200100000000@c326a9dda6eaac98d4ac01c2d73fa2b043d178084e5ed960a1b45b1c438b047d"}
 <!-- end book:10042002000000000000 -->
-<!-- begin book:10042003000000000000@df114bf73def641a12691c60dcf49697600993babfbb05960eec6202e9972ed9 -->
-{"from":"book:10022002200b00000000@8113a4c72b887f3b0072438c1c96050f7df53a1009f731029758c2da98e960d9","kind":"edge","name":"ariadne.audit.ruling to reaper.inquire.ruling","recipient":"book:1002201a000000000000@232a8fba115719959a6c04f4f5b1cc9c4f86f56396023cee6453c503373fc12f","to":"book:1002201a200200000000@b31d900e0dceb825aceaf7575dc6efa2d8b9021de0f5178d163bee8637794f28"}
-<!-- end book:10042003000000000000 -->
-<!-- begin book:10042004000000000000@30cff7aa00dcd52b2faca9d027d7e1e2fefa4ab5f0c96c5266b40c77d6a42804 -->
-{"from":"book:10022003200300000000@defc3d81f4a940d7c6232a2b813156b757d8735e854fa632176cbfe0d61f1ef7","kind":"edge","name":"canary.observe.matrix to ada.checkpoint.evidence","recipient":"book:10022001000000000000@9cf6310eada8be65547d8fb7183e8f6efc6391828374ea7bbb8613396279e7cd","to":"book:10022001200200000000@3b69b3136674bfcd706b1d12f853e18b7c0fe76c2b02eadd34aeae297034ac8e"}
-<!-- end book:10042004000000000000 -->
-<!-- begin book:10042005000000000000@a4d6b6677fc8d2095088b45494c5c921b995b98e777498b0bf8cdb541b68855c -->
-{"from":"book:10022003200300000000@defc3d81f4a940d7c6232a2b813156b757d8735e854fa632176cbfe0d61f1ef7","kind":"edge","name":"canary.observe.matrix to reaper.inquire.matrix","recipient":"book:1002201a000000000000@232a8fba115719959a6c04f4f5b1cc9c4f86f56396023cee6453c503373fc12f","to":"book:1002201a200100000000@91b223fab8ef17c45a36eb26f7cbcd26c0f5f6cf88bf6a833e7aead94df4af12"}
-<!-- end book:10042005000000000000 -->
 <!-- begin book:10042006000000000000@dce90f526b5f7c837ea80cebe6be15082240246540b58cdb0fc416a98a608a38 -->
 {"from":"book:10022004200200000000@12b860b77f89ea868db7fb94de41ad80e6172a68467c5056a61c5369725ceec2","kind":"edge","name":"chiron.install.universe to horus.dispatch.universe","recipient":"book:1002200c000000000000@9fce34137409dcb3e196b9c881bceb729578b01e4863d9d7a4a5fd1ab8ff339b","to":"book:1002200c200200000000@4a3aefc1057d6141dfa5580fc44abae08a766e7d62de19f4ab976ecfea8ad719"}
 <!-- end book:10042006000000000000 -->
@@ -498,26 +465,23 @@ Cut one entry with `book.py cut`, check them all with `book.py check`.
 <!-- begin book:10042009000000000000@2df9e5126d67a7abb69dc539fbad1f97ed71802031c96a2f648bce34de7b7645 -->
 {"from":"book:1002200c200500000000@33ae8f7ece45efb1a57cbbedae0b52e4be0596cd509a65d5ecc7b2e9fde60e4b","kind":"edge","name":"horus.dispatch.frame to ada.checkpoint.instruction","recipient":"book:10022001000000000000@9cf6310eada8be65547d8fb7183e8f6efc6391828374ea7bbb8613396279e7cd","to":"book:10022001200100000000@fba564f2815ce1f8300169969b680dcc9a3d5de97cc430e326893354a135d4c6"}
 <!-- end book:10042009000000000000 -->
-<!-- begin book:1004200a000000000000@2a03509e5233d1a94824e375bfbea3b3f2ae8eef95e6740ba5cb0beb703eb163 -->
-{"from":"book:1002200c200500000000@33ae8f7ece45efb1a57cbbedae0b52e4be0596cd509a65d5ecc7b2e9fde60e4b","kind":"edge","name":"horus.dispatch.frame to canary.observe.placement","recipient":"book:10022003000000000000@3dce8f6ec17fe32ab6112187cf2accb479e88edf72e1ca50965bc86d9dbc5c8d","to":"book:10022003200100000000@913e74a17641743e783fcbdb2ec2c9568ba5614f89c1457f614083643d52b682"}
-<!-- end book:1004200a000000000000 -->
 <!-- begin book:1004200b000000000000@cdc400aaf7648e634beb376e7ded8c5d96564a69734892db9eb00ab5b9127e39 -->
 {"from":"book:1002200d200300000000@9e75e48a338e7f2227402802fe877e2c54a070d5b26e4fae66a5cb6715adfa8f","kind":"edge","name":"horus.heal.revision to horus.dispatch.rail","recipient":"book:1002200c000000000000@9fce34137409dcb3e196b9c881bceb729578b01e4863d9d7a4a5fd1ab8ff339b","to":"book:1002200c200100000000@4bfbaf5b22a2a3bc9e44bda6f8c0c89f93512cc9c0f1c2f33c19081e802ef405"}
 <!-- end book:1004200b000000000000 -->
-<!-- begin book:1004200c000000000000@3df4931c46a0890115870206279fa609cba37696d6b93414ea4400679bcf9f34 -->
-{"from":"book:1002200e200600000000@c647368b0efbfcbb9db8643a53f006d03679e4c5861cfb89b1c68c1346b76949","kind":"edge","name":"horus.run_suite.canaries to ariadne.audit.canaries","recipient":"book:10022002000000000000@1c30ecdd8a11dffefc0e544c53f2ae29936fd92a2795c6e0fceb97283f442ff0","to":"book:10022002200300000000@24a70ca959ae2df9a4535c2f3721db5e36d147aef6c2957b5552f7a0ceefaf0c"}
+<!-- begin book:1004200c000000000000@8d48287a55f5ca354c250bff83c20ca96f745b7981028cb8490fbbf40c3c9e7f -->
+{"from":"book:1002200e200600000000@01bdbe174a3a07e0ae0096a5a077083b6c9fd8c78456741389a7b996c83c2e2d","kind":"edge","name":"horus.run_suite.faults to ariadne.audit.faults","recipient":"book:10022002000000000000@de0808a5c2c3ef7a10c25025b7430628b3e2f0dc66e2ac1d6da9c6dd0a6ae3db","to":"book:10022002200300000000@671d2cbd8644ff17f779c03e0604e8bfd8ba8e850e8e867a4c4952fbf404f122"}
 <!-- end book:1004200c000000000000 -->
 <!-- begin book:1004200d000000000000@8a589f18a6f9c437c3202c5720a15056410dd710bc6f03c416a73fb559d636ab -->
 {"from":"book:1002200e200500000000@499e296bff1d672d74174c17c1871f0f8cef9760df78c7cd137da6d68f615ecf","kind":"edge","name":"horus.run_suite.red to horus.spot_heal.red","recipient":"book:1002200f000000000000@bc9020dd6295b790ef97ca567fdca63f81ca41dc3a4ab55a2a313347c5c96c0a","to":"book:1002200f200100000000@b661e82df56f2c0df0e48b5a24ae005b7cb9584aea42473c93e929bf4520b534"}
 <!-- end book:1004200d000000000000 -->
-<!-- begin book:1004200e000000000000@ef20f0b7248c0249d53408769d1e354ec7732998795c1ec91c6393fc2b06c010 -->
-{"from":"book:1002200e200400000000@4ce045525f681bc874f35b029ebb6657bf8263d6a86af1c55337af232712ce92","kind":"edge","name":"horus.run_suite.report to ariadne.audit.report","recipient":"book:10022002000000000000@1c30ecdd8a11dffefc0e544c53f2ae29936fd92a2795c6e0fceb97283f442ff0","to":"book:10022002200200000000@895cad8d03e07bd6e180c4480ff46b2ef47d8e4e3639c23d9160a01d457658b4"}
+<!-- begin book:1004200e000000000000@465756db4c962f31915a00786f27ccd3b3d520761476dc0f13d1f3ca61c46a20 -->
+{"from":"book:1002200e200400000000@4ce045525f681bc874f35b029ebb6657bf8263d6a86af1c55337af232712ce92","kind":"edge","name":"horus.run_suite.report to ariadne.audit.report","recipient":"book:10022002000000000000@de0808a5c2c3ef7a10c25025b7430628b3e2f0dc66e2ac1d6da9c6dd0a6ae3db","to":"book:10022002200200000000@895cad8d03e07bd6e180c4480ff46b2ef47d8e4e3639c23d9160a01d457658b4"}
 <!-- end book:1004200e000000000000 -->
 <!-- begin book:1004200f000000000000@89bb1632beb7f00eccdfc09c7209fda5bc2b270962a5fb5af6fbc63681c3dbe7 -->
 {"from":"book:1002200f200300000000@1e934d85ad80879ce3d37a62e7e3a089f04b612e7777dbe9554d10ec4846e7e4","kind":"edge","name":"horus.spot_heal.patched to horus.run_suite.source","recipient":"book:1002200e000000000000@6d6ae73aa6ae6067240ef2479f77fef07e491574ef3429970521061feddf7ac7","to":"book:1002200e200200000000@f47125a7b4857d0d0380e4f93098abbf40e6f2854848ab6ac77f2924a8221a6f"}
 <!-- end book:1004200f000000000000 -->
-<!-- begin book:10042010000000000000@b876fa38c4e66eff64016364d8337bc9171f7f548b4220711fb39b04457276ad -->
-{"from":"book:1002200f200200000000@fdbf7e8f8628b9d1c51884b9c5842b90d3628cdbeeb733b9ca7a378d784a7cf1","kind":"edge","name":"horus.spot_heal.status to ariadne.audit.report","recipient":"book:10022002000000000000@1c30ecdd8a11dffefc0e544c53f2ae29936fd92a2795c6e0fceb97283f442ff0","to":"book:10022002200200000000@895cad8d03e07bd6e180c4480ff46b2ef47d8e4e3639c23d9160a01d457658b4"}
+<!-- begin book:10042010000000000000@6425181ec1b3396bafa8ec843cdc2b048684cb16753356de8cbb83d14bd3c81b -->
+{"from":"book:1002200f200200000000@fdbf7e8f8628b9d1c51884b9c5842b90d3628cdbeeb733b9ca7a378d784a7cf1","kind":"edge","name":"horus.spot_heal.status to ariadne.audit.report","recipient":"book:10022002000000000000@de0808a5c2c3ef7a10c25025b7430628b3e2f0dc66e2ac1d6da9c6dd0a6ae3db","to":"book:10022002200200000000@895cad8d03e07bd6e180c4480ff46b2ef47d8e4e3639c23d9160a01d457658b4"}
 <!-- end book:10042010000000000000 -->
 <!-- begin book:10042011000000000000@8fa55c0385ea5292d4f3d0c7b61c2ecde8a4eeb0f5914d15feb871bff7e66653 -->
 {"from":"book:10022010200200000000@6d4081f824afea2e0ae4c5cd07474b00f6683b01b28bdadf3f78c893cdc06c3d","kind":"edge","name":"jacquard.rubric.rows to ada.checkpoint.evidence","recipient":"book:10022001000000000000@9cf6310eada8be65547d8fb7183e8f6efc6391828374ea7bbb8613396279e7cd","to":"book:10022001200200000000@3b69b3136674bfcd706b1d12f853e18b7c0fe76c2b02eadd34aeae297034ac8e"}
@@ -525,8 +489,8 @@ Cut one entry with `book.py cut`, check them all with `book.py check`.
 <!-- begin book:10042012000000000000@5ed59ac4d6903880182eb2d888a989b1ef38283fe5b12f64ffcfd1b0594adb31 -->
 {"from":"book:10022010200200000000@6d4081f824afea2e0ae4c5cd07474b00f6683b01b28bdadf3f78c893cdc06c3d","kind":"edge","name":"jacquard.rubric.rows to megistus.judge.claim","recipient":"book:10022015000000000000@7a55978cfd0cc9f69577dbe42cfc94e8549d786bd2ca19dbfcdd9933808f792c","to":"book:10022015200100000000@0ade26d2d45452c271c92fad1b2ce207424c0cce887c7f4c732f01a6432b76c3"}
 <!-- end book:10042012000000000000 -->
-<!-- begin book:10042013000000000000@aef6af33c0d42b28fe1c53aab93ad730c61d9a5758316c64620207cd5e4a9907 -->
-{"from":"book:10022012200300000000@64f755d884dc2b111e752358ff017f66c809157c1aa16636db429aebf93d6f64","kind":"edge","name":"legis.admit.slice to ariadne.audit.spec","recipient":"book:10022002000000000000@1c30ecdd8a11dffefc0e544c53f2ae29936fd92a2795c6e0fceb97283f442ff0","to":"book:10022002200400000000@09661cb323bfd6f04f2a9009a56c03d4ae64f8e84ee06bdbd6292729d39ceeaa"}
+<!-- begin book:10042013000000000000@f2494c77d9e0f1c9e2e03333750bdc8c61d22a00dfa95723c6ae443ab853853e -->
+{"from":"book:10022012200300000000@64f755d884dc2b111e752358ff017f66c809157c1aa16636db429aebf93d6f64","kind":"edge","name":"legis.admit.slice to ariadne.audit.spec","recipient":"book:10022002000000000000@de0808a5c2c3ef7a10c25025b7430628b3e2f0dc66e2ac1d6da9c6dd0a6ae3db","to":"book:10022002200400000000@09661cb323bfd6f04f2a9009a56c03d4ae64f8e84ee06bdbd6292729d39ceeaa"}
 <!-- end book:10042013000000000000 -->
 <!-- begin book:10042014000000000000@225a4ddd83766a11fd736b83b6771901948e601f61f89e7659b6b2e50b152a41 -->
 {"from":"book:10022012200300000000@64f755d884dc2b111e752358ff017f66c809157c1aa16636db429aebf93d6f64","kind":"edge","name":"legis.admit.slice to hecate.enumerate.slice","recipient":"book:10022007000000000000@ac2689845cf7d09b613731946a15731f37e7fcf9baf624bf34792be71b603a16","to":"book:10022007200100000000@6ed9e2368412b1c92973520691d07c2f3ba956a79eb773c5c5b7d88f667e6ca2"}
@@ -570,15 +534,15 @@ Cut one entry with `book.py cut`, check them all with `book.py check`.
 <!-- begin book:10042021000000000000@0691b043592161f1307ab1e3db60fb7e19ca623b276a88fd20b85816aeeb0adb -->
 {"from":"book:10022019200200000000@f1e17fb1708a0d564eb3ecd1944635b09ee7efb4ca9c34ee7bbb185262dd1031","kind":"edge","name":"megistus.up.counterexample to megistus.down.counterexample","recipient":"book:10022014000000000000@8af97e9ff6ec111681fe4b585dca15a989d77cd26a1a4aa23db57817716f3b07","to":"book:10022014200100000000@8de9e845f7c7f96bc8f996a1b0968b3fa04fe44e8b4e0c5d5f396949e4e368a4"}
 <!-- end book:10042021000000000000 -->
-<!-- begin book:10042022000000000000@82a3b036d168ad1e5d1c578778809422edf51a3bb6670281b4b598023c1d92ca -->
-{"from":"book:1002201a200300000000@8924a1aba43e2fe4a319f5ef915c339ca1c85ca31a74ada7e3d9d21e44ffb7a2","kind":"edge","name":"reaper.inquire.finding to ada.checkpoint.evidence","recipient":"book:10022001000000000000@9cf6310eada8be65547d8fb7183e8f6efc6391828374ea7bbb8613396279e7cd","to":"book:10022001200200000000@3b69b3136674bfcd706b1d12f853e18b7c0fe76c2b02eadd34aeae297034ac8e"}
-<!-- end book:10042022000000000000 -->
-<!-- begin book:10042023000000000000@5378562c577b9d5eab1eb9fb55df6169d1f226e5eb3f38e7f50ded4fc27a659d -->
-{"from":"book:1002201a200300000000@8924a1aba43e2fe4a319f5ef915c339ca1c85ca31a74ada7e3d9d21e44ffb7a2","kind":"edge","name":"reaper.inquire.finding to horus.heal.finding","recipient":"book:1002200d000000000000@8201812ed7621205434acff7a616b0ed8045e7245b86dd8367c2c663e4126cdb","to":"book:1002200d200100000000@a4f2252c00dd45904cc3277a7ca4a93b559fbba99b6815d7beddeb6b7bf3e077"}
-<!-- end book:10042023000000000000 -->
 <!-- begin book:10042024000000000000@b3f4ba19f5985d76ad1011b8f4f256e9e04027300f0b382363420e47d5bb13a2 -->
 {"from":"book:1002201d200200000000@4a19c5b03e79e5d27c9d5739de38af45188f9cfbcde9c112468ea84fcd590cce","kind":"edge","name":"supergit.scan.epoch to supergit.trace.epoch","recipient":"book:1002201e000000000000@36013fcd9e019897a3f9a8c44ab6a53d8c57becc531c10c7de6a59d858f175dc","to":"book:1002201e200100000000@4ae4ca4d63f6cfca10f742addd7b9d9ebc0a5c395ce7ddb7c425e8f717634288"}
 <!-- end book:10042024000000000000 -->
+<!-- begin book:10042025000000000000@f2bfddf1d0917a2938668df6e29b1c0d34f66a927b670ac27eac54f375b86bbe -->
+{"from":"book:10022002200b00000000@8113a4c72b887f3b0072438c1c96050f7df53a1009f731029758c2da98e960d9","kind":"edge","name":"ariadne.audit.ruling to ada.checkpoint.evidence","recipient":"book:10022001000000000000@9cf6310eada8be65547d8fb7183e8f6efc6391828374ea7bbb8613396279e7cd","to":"book:10022001200200000000@3b69b3136674bfcd706b1d12f853e18b7c0fe76c2b02eadd34aeae297034ac8e"}
+<!-- end book:10042025000000000000 -->
+<!-- begin book:10042026000000000000@80344902611238d24aee3a7751b58078ea3e7ec5300b6b292c08cfd5b1d7dbc7 -->
+{"from":"book:10022002200b00000000@8113a4c72b887f3b0072438c1c96050f7df53a1009f731029758c2da98e960d9","kind":"edge","name":"ariadne.audit.ruling to horus.heal.finding","recipient":"book:1002200d000000000000@8201812ed7621205434acff7a616b0ed8045e7245b86dd8367c2c663e4126cdb","to":"book:1002200d200100000000@a4f2252c00dd45904cc3277a7ca4a93b559fbba99b6815d7beddeb6b7bf3e077"}
+<!-- end book:10042026000000000000 -->
 
 ## Positions
 
@@ -612,24 +576,12 @@ Cut one entry with `book.py cut`, check them all with `book.py check`.
 <!-- begin book:1003200a000000000000@5ed7a75910653cdac8816ce7d1f2ccb99444b3ea07f9cb3cf9aa998d44353df9 -->
 {"kind":"position","name":"horus.epoch_qualify","output":"epoch_delivery","recipient":"horus","src":"legis@4b6ac84:skills/legis/references/Legis.json:46"}
 <!-- end book:1003200a000000000000 -->
-<!-- begin book:1003200b000000000000@e20426dc692b9202c86478793053c3783a54d03d9d962a21c5395e807a2e1598 -->
-{"kind":"position","name":"canary.expected","output":"placement_roster","recipient":"canary","src":"legis@4b6ac84:skills/legis/references/Legis.json:50"}
-<!-- end book:1003200b000000000000 -->
-<!-- begin book:1003200c000000000000@d84f0eb563e22d98565994ce832b34e07b0667ae65fc09fcba46a012fdbeada0 -->
-{"kind":"position","name":"canary.actual","output":"read_receipt","recipient":"canary","runs":"canary.observe","src":"legis@4b6ac84:skills/legis/references/Legis.json:54"}
-<!-- end book:1003200c000000000000 -->
-<!-- begin book:1003200d000000000000@dd866b540dfcd7a118224a4554e18fb0240f2d4c53fc670a8fed90b378b054e7 -->
-{"kind":"position","name":"canary.settle","output":"matrix","recipient":"canary","src":"legis@4b6ac84:skills/legis/references/Legis.json:58"}
-<!-- end book:1003200d000000000000 -->
 <!-- begin book:1003200e000000000000@fe79c1ff62f332c326faccd4cdb0e0a818e04582077290a9fda8c1aadd495ccd -->
 {"kind":"position","name":"ada.checkpoint","output":"continuation_decision","recipient":"lovelace","runs":"ada.checkpoint","src":"legis@4b6ac84:skills/legis/references/Legis.json:62"}
 <!-- end book:1003200e000000000000 -->
 <!-- begin book:1003200f000000000000@b58371e3f6022e1e3efe720845d7021c640691d8262197587e5221a3f96f7352 -->
 {"kind":"position","name":"janus.compare","output":"rival_ruling","recipient":"janus","runs":"janus.compare","src":"legis@4b6ac84:skills/legis/references/Legis.json:66"}
 <!-- end book:1003200f000000000000 -->
-<!-- begin book:10032010000000000000@e09ce425c014da33adb296b4e5e244f7c3d75568a5318937401cbe4fe0f68113 -->
-{"kind":"position","name":"reaper.inquire","output":"finding","recipient":"reaper","runs":"reaper.inquire","src":"legis@4b6ac84:skills/legis/references/Legis.json:70"}
-<!-- end book:10032010000000000000 -->
 <!-- begin book:10032011000000000000@b34d84807bf8aa71940fb4b8775350c63a8e35d83f98bc9f7b3af375df858567 -->
 {"kind":"position","name":"horus.flash","output":"changed_premise","recipient":"horus","runs":"horus.heal","script":"spot_heal.py","src":"legis@4b6ac84:skills/legis/references/Legis.json:74"}
 <!-- end book:10032011000000000000 -->
@@ -720,3 +672,6 @@ Cut one entry with `book.py cut`, check them all with `book.py check`.
 <!-- begin book:1003202e000000000000@9b4a0bda3679994a97b8d98fa6a799a1aae926a696216390f828af90f0b926a7 -->
 {"kind":"position","name":"ada.rejoin","output":"saved_return","recipient":"lovelace","src":"legis@4b6ac84:skills/legis/references/Legis.json:191"}
 <!-- end book:1003202e000000000000 -->
+<!-- begin book:1003202f000000000000@cadd2cc71473a58420d4f0bdf96f2aad22d3186f23397bae9970481fd7a9ff6a -->
+{"kind":"position","name":"ariadne.audit","output":"finding","recipient":"ariadne","runs":"ariadne.audit","src":"legis:skills/legis/references/Legis.json:operators"}
+<!-- end book:1003202f000000000000 -->

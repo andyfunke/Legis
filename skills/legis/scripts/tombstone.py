@@ -1,6 +1,6 @@
-"""Tombstone canaries: a permanent sentinel for a defect that was demonstrated and then fixed.
+"""Tombstones: a permanent sentinel for a defect that was demonstrated and then fixed.
 
-Canary's records, kept by plain code. No model. A case freezes the faulty source, the check that
+Plain code. No model. A case freezes the faulty source, the check that
 showed the defect, the wrong effect and a lawful neighbor before any repair. It is armed only when
 the frozen check fails on the frozen faulty source exactly as recorded and passes on the fix. Every
 later run answers three questions separately: did the check reach the repaired code, is the wrong
@@ -29,7 +29,6 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import keys                                                           # noqa: E402
-import flow                                                           # noqa: E402
 import run_suite                                                      # noqa: E402
 import spot_heal                                                      # noqa: E402
 
@@ -46,8 +45,8 @@ class Broken(RuntimeError):
 
 
 def home(plan, out, explicit=None):
-    """--tombstones, else $CANARY_TOMBSTONES, else PLAN "tombstones", else OUT/tombstones."""
-    named = explicit or os.environ.get('CANARY_TOMBSTONES') or plan.get('tombstones')
+    """--tombstones, else $TOMBSTONES, else PLAN "tombstones", else OUT/tombstones."""
+    named = explicit or os.environ.get('TOMBSTONES') or plan.get('tombstones')
     path = Path(named) if named else Path(out)/'tombstones'
     return path if path.is_absolute() else Path(out)/path
 
@@ -64,18 +63,9 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-def unmarked(path):
-    """A file's bytes without canaries, so laying them is not a new source revision."""
-    data = path.read_bytes()
-    if path.suffix not in flow.SUFFIXES or b'~f:' not in data:
-        return data
-    return flow.clean(data.decode('utf-8', 'surrogateescape'), path.suffix).encode(
-        'utf-8', 'surrogateescape')
-
-
 def tree_revision(folder):
     folder = Path(folder)
-    return digest([[p.relative_to(folder).as_posix(), hashlib.sha256(unmarked(p)).hexdigest()]
+    return digest([[p.relative_to(folder).as_posix(), hashlib.sha256(p.read_bytes()).hexdigest()]
                    for p in sorted(folder.rglob('*'))
                    if p.is_file() and '__pycache__' not in p.parts])
 
@@ -126,7 +116,7 @@ def nodes(source, tests='tests'):
 
 
 def reached(source, tests, test, workspace=None):
-    """The source functions the one check entered."""
+    """The source functions the one check entered; Python's in the order each was last entered."""
     with tempfile.TemporaryDirectory() as temp:
         work = (Path(temp)/'work').resolve()
         if workspace:
@@ -141,7 +131,7 @@ def reached(source, tests, test, workspace=None):
                              for p in sorted((work/'tests').rglob('*.test.ts')))
             command = ('node --experimental-strip-types --no-warnings --test '
                        f'"--test-name-pattern={pattern}" {files}')
-            return set(spot_heal.touched(read, command, work))
+            return spot_heal.touched(read, command, work)
         shim, out = Path(temp)/'shim', Path(temp)/'touched.json'
         shim.mkdir()
         (shim/'sitecustomize.py').write_text(spot_heal.TRACER)
@@ -151,7 +141,8 @@ def reached(source, tests, test, workspace=None):
                           env=dict(SPOT_ROOT=str(work), SPOT_TOUCHED=str(out), PYTHONPATH=path,
                                    PYTHONDONTWRITEBYTECODE='1'))
         found = json.loads(out.read_text()) if out.exists() else []
-        return {key for key in (read.at(rel.replace('\\', '/'), line) for rel, line in found) if key}
+        keys_ = (read.at(rel.replace('\\', '/'), line) for rel, line in found)
+        return [key for key in dict.fromkeys(keys_) if key]
 
 
 def transplant(faulty, target, moves):
@@ -262,7 +253,7 @@ class Book:
         with self.locked():
             lines = self.lines()
             prior = next((x for x in reversed(lines) if x['case'] == case['id']), None)
-            top, place = self.store.top('canary'), self.store.place
+            top, place = self.store.top('case'), self.store.place
             key = place(place(top, 'epoch', case['owner']), 'case', case['id'])
             record = self.put(key, case)
             if prior:
@@ -277,7 +268,7 @@ class Book:
             count = 1 + sum(x['case'] == case['id'] for x in lines)
             step = f"tombstone/{case['id']}/{count}"
             node = self.put(place(key, 'attempt', str(count)), dict(
-                sg='node', op='canary.' + transition, step=step, to='canary', status='settled',
+                sg='node', op='case.' + transition, step=step, to='horus', status='settled',
                 scope='card:' + case['owner'], **{'in': before, 'from': [parent]}, out=[record]))
             prev = ''
             if self.log.exists():
@@ -460,7 +451,7 @@ class Book:
             if observe(work, self.tree(checks), test, feature['modules'], space)[0] != 'passed':
                 return 'the check does not pass at the new binding'
             entered = reached(work, self.tree(checks), test, space)
-            if set(moves.values()) - entered:
+            if set(moves.values()) - set(entered):
                 return 'the check does not reach the new node'
             fixed = self.freeze([work])
             reason = transplant(self.tree(case['faulty']), work, moves)

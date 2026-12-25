@@ -42,9 +42,9 @@ def row(status, test='T.test_x', feature='a', key='a/T.test_x@111', error=None):
     return dict(feature=feature, test=test, status=status, key=key, error=error, spec_keys=[])
 
 
-def report(*rows, heals=(), canaries=()):
+def report(*rows, heals=(), faults=()):
     return dict(rows=list(rows), green=all(r['status'] == 'green' for r in rows),
-                heals=list(heals), canaries=list(canaries))
+                heals=list(heals), faults=list(faults))
 
 
 def stuck(r):
@@ -54,20 +54,20 @@ def stuck(r):
 def run(ask=None, **o):
     base = dict(state={}, report=None, previous=None, manifest=None, subject=None, beats={},
                 now=1000.0, budget=30, returned=[], unconsumed=[], env=None, doctrine=None,
-                spec=None, asked=None, reply=None, canaries=None, changed=None, modules=None)
+                spec=None, asked=None, reply=None, changed=None, modules=None)
     base.update(o)
     return audit.audit(base, ask)
 
 
-class Flow(unittest.TestCase):
-    def test_the_path_of_a_red_test_is_a_witness_and_never_a_verdict(self):
-        seen = dict(path='checkout:enter, total:enter', last=dict(function='total', line=7))
+class Trail(unittest.TestCase):
+    def test_the_trail_of_a_red_test_is_a_witness_and_never_a_verdict(self):
+        trail = ['pkg/checkout.py::checkout', 'pkg/checkout.py::total']
         plain = run(asked='why', report=report(row('red'), row('green', feature='b')))
-        traced = run(asked='why', report=report(dict(row('red'), flow=seen),
+        traced = run(asked='why', report=report(dict(row('red'), trail=trail),
                                                 row('green', feature='b')))
-        found = [w for w in traced['witnesses'] if (w['kind'], w['name']) == ('canary', 'flow')]
-        self.assertEqual([w['fact'] for w in found], [seen])
-        self.assertEqual(traced['Canary Status']['value'], plain['Canary Status']['value'])
+        found = [w for w in traced['witnesses'] if (w['kind'], w['name']) == ('check', 'trail')]
+        self.assertEqual([w['fact'] for w in found], [trail])
+        self.assertEqual(traced['Check Status']['value'], plain['Check Status']['value'])
 
 
 class Calls:
@@ -154,30 +154,20 @@ class Classes(unittest.TestCase):
     def test_never_built(self):
         record = run(asked='why', report=report(row('not_run', error='no module written: a.py'),
                                                 row('green', feature='b')))
-        self.assertEqual((field(record, 'Class'), field(record, 'Canary Status')),
+        self.assertEqual((field(record, 'Class'), field(record, 'Check Status')),
                          ('Never-Built', 'Missing'))
 
-    def test_a_canary_that_cannot_tell_pass_from_fail_is_an_evidence_defect(self):
+    def test_a_check_that_cannot_tell_pass_from_fail_is_an_evidence_defect(self):
         record = run(state=session(held=dict(reason='x', reconcile=False)),
                      report=report(row('hollow'), row('green', feature='b')), asked='why')
-        self.assertEqual((field(record, 'Canary Status'), field(record, 'Class'),
+        self.assertEqual((field(record, 'Check Status'), field(record, 'Class'),
                           record['next_action']),
                          ('Non-Discriminating', 'Evidence Defect', 'fix test'))
-
-    def test_an_explicit_canary_without_separating_controls_is_downgraded(self):
-        canary = dict(scope='a/T.test_x', revision='a/T.test_x@111', result='pass',
-                      controls=dict(valid='pass', invalid='pass'))
-        record = run(canaries=[canary], **red_after_heal())
-        self.assertEqual(field(record, 'Canary Status'), 'Non-Discriminating')
-        stale = run(canaries=[dict(canary, revision='old')], **red_after_heal())
-        self.assertEqual(field(stale, 'Canary Status'), 'Stale')
-        blocked = run(canaries=[dict(canary, result='blocked')], **red_after_heal())
-        self.assertEqual(field(blocked, 'Canary Status'), 'Blocked')
 
     def test_an_edited_frozen_test_is_an_evidence_defect(self):
         changed = dict(kind='changed', feature='a', test='tests/test_a.py', was='1', now='2',
                        by='judge', cleared=False)
-        record = run(report=report(row('green'), canaries=[changed]))
+        record = run(report=report(row('green'), faults=[changed]))
         self.assertEqual(field(record, 'Class'), 'Evidence Defect')
 
     def test_spec_hole_recorded_by_a_gate(self):
@@ -443,7 +433,7 @@ class CentralReport(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             session_dir = Path(temp)/'session'
             session_dir.mkdir()
-            (session_dir/'CanaryBox.json').write_text(json.dumps(session(held=dict(reason='x'))))
+            (session_dir/'run.json').write_text(json.dumps(session(held=dict(reason='x'))))
             packet = Path(temp)/'out/packet.json'
             audit.main(['--out', str(Path(temp)/'out'), '--session', str(session_dir),
                         '--packet', str(packet)])

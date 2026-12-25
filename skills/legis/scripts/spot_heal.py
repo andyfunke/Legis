@@ -31,20 +31,32 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import flow                                                           # noqa: E402
 import inject                                                         # noqa: E402
 SKIP = shutil.ignore_patterns('node_modules', '.git', '__pycache__')
 
 TRACER = '''
 import atexit, json, os, sys, threading
-root, out, seen = os.environ['SPOT_ROOT'], os.environ['SPOT_TOUCHED'], set()
+root, out = os.environ['SPOT_ROOT'], os.environ['SPOT_TOUCHED']
+seen, late, over = {}, {}, []       # in the order each was last entered; clean-up kept apart
+def test_ends(frame, event, arg):
+    if event == 'return':
+        over.append(True)
+    return test_ends
 def call(frame, event, arg):
     code = frame.f_code
     # Functions only: a module or class body also "runs", and starts on someone else's line.
-    if event == 'call' and code.co_flags & 1 and code.co_filename.startswith(root):
-        seen.add((os.path.relpath(code.co_filename, root), code.co_firstlineno))
+    if event != 'call' or not code.co_flags & 1 or not code.co_filename.startswith(root):
+        return None
+    test = os.path.basename(code.co_filename).startswith('test')
+    if test and code.co_name.startswith(('test', 'setUp')):
+        over.clear()
+    into = late if over else seen
+    key = os.path.relpath(code.co_filename, root), code.co_firstlineno
+    into.pop(key, None)
+    into[key] = True
+    return test_ends if test and code.co_name.startswith('test') else None
 sys.settrace(call); threading.settrace(call)
-atexit.register(lambda: open(out, 'w').write(json.dumps(sorted(seen))))
+atexit.register(lambda: open(out, 'w').write(json.dumps([k for k in late if k not in seen] + list(seen))))
 '''
 
 
@@ -138,21 +150,6 @@ def node_tool(*args):
     return json.loads(done.stdout)
 
 
-def unmarked(suffix, text, nodes):
-    """Canaries are not a change of code: take each fingerprint from the text without them."""
-    bare = flow.clean(text, suffix)
-    if suffix == '.py':
-        found = python_nodes(bare)
-    else:
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp)/('bare' + suffix)
-            path.write_bytes(bare.encode('utf-8'))
-            found = node_tool('outline', str(path))['nodes']
-    nodes[:] = [n for n in nodes if n['name'] != '_rha_f']   # the marker header's fallback
-    for node, clean in zip(nodes, found):
-        node['fingerprint'] = clean['fingerprint']
-
-
 class Source:
     def __init__(self, root, tests):
         self.root, self.tests = Path(root).resolve(), [Path(t).as_posix().rstrip('/') for t in tests]
@@ -164,8 +161,6 @@ class Source:
                 text = path.read_bytes().decode('utf-8')
                 nodes = (python_nodes(text) if path.suffix == '.py'
                          else node_tool('outline', str(path))['nodes'])
-                if '~f:' in text:
-                    unmarked(path.suffix, text, nodes)
                 self.files[rel] = dict(text=text, nodes=nodes)
 
     def is_test(self, rel):
@@ -211,7 +206,8 @@ def frames(source, output, copy_root):
 
 
 def touched(source, failing, work):
-    """Nodes the failing test ran: Python by tracing, TypeScript by V8 coverage."""
+    """Nodes the failing test ran: Python by tracing, in the order each was last entered;
+    TypeScript by V8 coverage, which keeps no order."""
     out, cover, shim = work.parent/'touched.json', work.parent/'coverage', work.parent/'shim'
     shim.mkdir(exist_ok=True)
     (shim/'sitecustomize.py').write_text(TRACER)
@@ -221,7 +217,7 @@ def touched(source, failing, work):
     found = []
     if out.exists():
         for rel, line in json.loads(out.read_text()):
-            found.append(source.at(rel, line + 0))
+            found.append(source.at(rel.replace('\\', '/'), line))
     for report in cover.glob('*.json') if cover.is_dir() else []:
         for script in json.loads(report.read_text())['result']:
             path = Path(script['url'].replace('file://', ''))

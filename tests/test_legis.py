@@ -29,7 +29,7 @@ class TestLegis(unittest.TestCase):
         self.m["healing"] = dict(run="repair-1", caller=caller, owner="producer",
                                  readers=["first", "second"], original_revision="v1")
         nodes = compile_rail(self.m)["nodes"]
-        self.assertEqual(len(nodes), 31)
+        self.assertEqual(len(nodes), 25)
         self.assertEqual(nodes[-1]["resume"]["address"], node["address"])
         self.assertEqual(nodes[-1]["resume"]["attempt"], 8)
         self.assertNotIn("ticket", nodes[-1]["resume"])
@@ -112,7 +112,7 @@ class TestLegis(unittest.TestCase):
                                  readers=["reader"], original_revision="v1")
         healing = [n["operator"] for n in compile_rail(self.m)["nodes"]]
         self.assertFalse([o for o in healing if o.startswith(("hecate", "jacquard"))])
-        self.assertEqual(healing[healing.index("reaper.inquire") + 1], "megistus.repair_premise")
+        self.assertEqual(healing[healing.index("ariadne.audit") + 1], "megistus.repair_premise")
 
     def test_every_job_ends_with_settle_and_delivery_follows_it(self):
         rail = compile_rail(self.m)
@@ -120,11 +120,10 @@ class TestLegis(unittest.TestCase):
         for job in rail["after"]:
             cut = [n for n in nodes if n["job"] == job and n["scope"] == "CUT"]
             self.assertEqual([n["operator"] for n in cut],
-                             ["horus.settle", "canary.settle", "reaper.inquire"], job)
+                             ["horus.settle", "ariadne.audit"], job)
         delivery = [n for n in nodes if n["job"] == "Delivery"]
         self.assertEqual([n["operator"] for n in delivery],
-                         ["horus.reduce", "horus.settle", "canary.settle", "reaper.inquire",
-                          "horus.deliver"])
+                         ["horus.reduce", "horus.settle", "ariadne.audit", "horus.deliver"])
         for before, after in zip(delivery, delivery[1:]):
             self.assertEqual(after["requires"], [before["address"]])
         self.assertEqual(len(nodes), len({n["address"] for n in nodes}))

@@ -19,10 +19,9 @@
 | Triple Hecate | Writes, once, the feature's test suite as English sentences. No other job calls it. |
 | Trismegistus (Megistus) | Tests crossings in both directions and judges six gates on the current claim. |
 | Janus | Resolves material rival interpretations. |
-| Canary | Registers expected observations, observes actual consumption and reconciles the matrix. |
-| Canary Box | Horus-owned ephemeral session file holding live cursors, tickets and evidence references. |
-| `canary-box/` | Folder of canary firings, both graphs and the run records, written by the central report. `CanaryBox.json` holds no firings. |
-| Reaper | Diagnoses the earliest supported divergence across the settled population. |
+| Ariadne | Names the earliest supported divergence across the settled population and the epoch that owns it, at every cut, in Healing and when a run stops. Repairs nothing. |
+| Run state (`run.json`) | Horus-owned session file holding live cursors, tickets and evidence references. |
+| Receipts (`receipts/`) | One record for each step that Horus accepted: what was given, what came back and who read it. |
 | Flash Healing | Horus commission for the smallest authorized correction at the responsible producer. |
 | Wright Brothers | Preserves blocked continuations, owners and release conditions. |
 | Supergit | Binds source revisions, lineage and integrity evidence. |

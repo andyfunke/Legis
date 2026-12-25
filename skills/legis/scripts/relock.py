@@ -10,7 +10,7 @@ Each Patron is pinned at the clone's HEAD. `horus` rewrites Horus's pin-lock.jso
 that before `chiron`. `chiron` copies skills/horus from the Horus commit and rewrites the lock,
 the compendium index, the universe template (with the hashes of the rail and the doctrine
 index) and pantheon.json. A new script under
-skills/legis/scripts is added. Commit order: Legis, horus, chiron-constellation.
+skills/legis/scripts is added. A Patron no longer in pantheon.json leaves the other files too. Commit order: Legis, horus, chiron-constellation.
 """
 import argparse
 import hashlib
@@ -74,16 +74,6 @@ def pin_horus(horus, legis, also=()):
                                 git_commit=commit)
     write(path, lock)
 
-    path = path.with_name('constellation-lock.json')           # the modules Horus runs beside it
-    lock = read(path)
-    for name, module in lock['skills'].items():
-        if name in dict(also):
-            module['commit'] = head(dict(also)[name])
-            for item in module['files'].values():
-                data = git(dict(also)[name], 'show', f"{module['commit']}:{item['source_path']}")
-                item['sha256'] = hashlib.sha256(data).hexdigest()
-    write(path, lock)
-
 
 def pin_chiron(chiron, legis, horus, also=()):
     chiron, ref = Path(chiron), Path(chiron)/REF
@@ -100,6 +90,9 @@ def pin_chiron(chiron, legis, horus, also=()):
     template = read(ref/'universe-template.json')
     pantheon = read(chiron/'pantheon.json')
     contents = {}
+    for name in [n for n in lock['skills'] if n not in pantheon['skills']]:   # a Patron that was removed
+        for table in (lock['skills'], index['modules'], template['bindings']):
+            table.pop(name, None)
 
     def keep(name, relative, item, data):
         contents[item['sha256']] = data

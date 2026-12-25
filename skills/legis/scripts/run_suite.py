@@ -58,13 +58,6 @@ with open(out, 'w') as handle:
 '''
 
 
-RUNTIME = Path(__file__).resolve().parent/'flow_py.py'     # copied in as _flow.py
-RUNTIME_TS = Path(__file__).resolve().parent/'flow_ts.mjs'
-# Loads the TypeScript runtime so that one which fails to load changes nothing.
-LOAD_TS = ('data:text/javascript,try%7Bawait%20import(process.env.RHA_FLOW_RUNTIME)%7D'
-           'catch%7B%7D')
-
-
 class Blank(ast.NodeTransformer):
     def visit_FunctionDef(self, node):
         node.body = [ast.Return(value=ast.Constant(value=None))]
@@ -73,17 +66,7 @@ class Blank(ast.NodeTransformer):
     visit_AsyncFunctionDef = visit_FunctionDef
 
 
-def environment(flow):
-    """The child's environment. Canaries record only when this run was given a log."""
-    env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
-    env.pop('RHA_FLOW_FILE', None)
-    env.pop('RHA_FLOW_TEST', None)
-    if flow:
-        env['RHA_FLOW_FILE'] = str(Path(flow).resolve())
-    return env
-
-
-def cases(suite_dir, source_dir, timeout=None, flow=None):
+def cases(suite_dir, source_dir, timeout=None):
     """One run in its own process. A crash or timeout reports no case."""
     with tempfile.TemporaryDirectory() as scratch:
         out = Path(scratch)/'cases.json'
@@ -91,7 +74,7 @@ def cases(suite_dir, source_dir, timeout=None, flow=None):
             subprocess.run([sys.executable, '-B', '-c', CHILD, str(Path(suite_dir).resolve()),
                             str(source_dir), str(out)], cwd=scratch, timeout=timeout,
                            stdout=sys.stderr, check=False,
-                           env=environment(flow))
+                           env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1'))
         except subprocess.TimeoutExpired:
             return []
         if not out.exists():
@@ -109,7 +92,7 @@ def blank_typescript(path):
     path.write_text(done.stdout)
 
 
-def typescript_cases(suite_dir, source, timeout=None, flow=None):
+def typescript_cases(suite_dir, source, timeout=None):
     """node --test over the suite, beside the source as ../src."""
     tests = source.parent/'tests'
     shutil.copytree(suite_dir, tests, dirs_exist_ok=True)
@@ -117,12 +100,9 @@ def typescript_cases(suite_dir, source, timeout=None, flow=None):
         (source.parent/'package.json').write_text('{"type": "module"}')
     files = [str(p) for p in sorted(tests.rglob('*.test.ts'))]
     try:
-        runtime = ['--import', LOAD_TS] if flow else []
-        env = dict(environment(flow), RHA_FLOW_RUNTIME=RUNTIME_TS.resolve().as_uri())
-        done = subprocess.run(['node', '--experimental-strip-types', '--no-warnings', *runtime,
-                               '--test', '--test-reporter=tap'] + files, capture_output=True,
-                              text=True, cwd=source.parent, timeout=timeout or 180,
-                              env=env)
+        done = subprocess.run(['node', '--experimental-strip-types', '--no-warnings', '--test',
+                               '--test-reporter=tap'] + files, capture_output=True, text=True,
+                              cwd=source.parent, timeout=timeout or 180)
     except subprocess.TimeoutExpired:
         return []
     found, detail, open_case = {}, {}, None
@@ -156,7 +136,7 @@ def typescript_cases(suite_dir, source, timeout=None, flow=None):
     return rows
 
 
-def run(suite_dir, source_dir, modules, blank=False, timeout=None, workspace=None, flow=None):
+def run(suite_dir, source_dir, modules, blank=False, timeout=None, workspace=None):
     """The case list for one phase: the feature as written, or with its modules blanked."""
     with tempfile.TemporaryDirectory() as scratch:
         typed = any(Path(suite_dir).rglob('*.test.ts'))
@@ -167,8 +147,6 @@ def run(suite_dir, source_dir, modules, blank=False, timeout=None, workspace=Non
             shutil.copytree(workspace, scratch, ignore=skip, dirs_exist_ok=True)
         copy = scratch/('src' if typed else 'source')
         shutil.copytree(source_dir, copy, ignore=skip, dirs_exist_ok=bool(workspace))
-        if flow and not typed and not (copy/'_flow.py').exists():   # never replace a product's
-            shutil.copy(RUNTIME, copy/'_flow.py')
         if blank:
             if not modules:
                 raise ValueError('no module to blank')
@@ -184,7 +162,7 @@ def run(suite_dir, source_dir, modules, blank=False, timeout=None, workspace=Non
         if workspace and not typed:
             shutil.copytree(suite_dir, scratch/'tests', ignore=skip, dirs_exist_ok=True)
             suite_dir = scratch/'tests'
-        return (typescript_cases if typed else cases)(suite_dir, copy, timeout, flow)
+        return (typescript_cases if typed else cases)(suite_dir, copy, timeout)
 
 
 def verdict(normal, blank):

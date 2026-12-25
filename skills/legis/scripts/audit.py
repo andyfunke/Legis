@@ -7,7 +7,7 @@ usage: audit.py --out DIR [--session DIR] [--report report.json] [--previous rep
                 [--manifest manifest.json] [--subject EPOCH] [--heartbeat beats.json] [--now S]
                 [--budget S] [--replies DIR --consumed DIR] [--env BEFORE AFTER]
                 [--all] [--doctrine SKILL.md] [--spec SLICE ...]
-                [--asked-before] [--gate-notes notes.json] [--canaries records.json] [--asked TEXT] [--ask CMD | --reply FILE]
+                [--asked-before] [--gate-notes notes.json] [--asked TEXT] [--ask CMD | --reply FILE]
                 [--packet FILE]
 
 --ask reads the packet on stdin and prints the reply JSON: one call, to a worker that may read
@@ -30,7 +30,6 @@ Exit 0: nothing to audit, or no decisive field Open. Exit 4: a decisive field is
 import argparse
 import hashlib
 import json
-import sqlite3
 import sys
 import time
 from pathlib import Path
@@ -40,7 +39,7 @@ sys.path.insert(0, str(HERE))
 import backup                                                         # noqa: E402
 import keys                                                           # noqa: E402
 
-FIELDS = ('State', 'First Divergence', 'Canary Status', 'Class', 'Approval Point')
+FIELDS = ('State', 'First Divergence', 'Check Status', 'Class', 'Approval Point')
 DECISIVE = ('State', 'First Divergence', 'Class')
 CLASSES = ('Spec Hole (Undisclosed)', 'Spec Hole (Undetermined)', 'Regression (Direct)',
            'Regression (Collateral)', 'Never-Built', 'Evidence Defect', 'Substrate Drift')
@@ -310,22 +309,12 @@ def walk(nodes, address):
     return path, sorted(set(gaps))
 
 
-# Canary --------------------------------------------------------------------------------------
+# Check ---------------------------------------------------------------------------------------
 
-def canary_status(event, report, canaries):
-    """Whether any canary saw this obligation, and whether it can tell pass from fail."""
+def check_status(event, report):
+    """Whether any check saw this obligation, and whether it can tell pass from fail."""
     if event is None:
-        return OPEN, 'no diverging event to look for a canary on'
-    for c in canaries:                                     # explicit canary records
-        if c.get('scope') == event['obligation']:
-            if c.get('revision') != event.get('revision'):
-                return 'Stale', 'registered for another revision'
-            if c.get('result') in (None, 'blocked'):
-                return 'Blocked', 'no read was possible'
-            controls = c.get('controls') or {}
-            if controls.get('valid') != 'pass' or controls.get('invalid') != 'fail':
-                return 'Non-Discriminating', 'its controls do not separate pass from fail'
-            return ('Valid-Green' if c['result'] == 'pass' else 'Valid-Red'), 'controls separate'
+        return OPEN, 'no diverging event to look for a check on'
     for t in (report or {}).get('tombstones', []):
         if t['verdict'] == 'recurred' and event['obligation'] == f"{t['feature']}/{t['test']}":
             return 'Valid-Red', 'the tombstone of this defect recurred: ' + t['case']
@@ -344,7 +333,7 @@ def canary_status(event, report, canaries):
         if any(k in error for k in ('ImportError', 'ModuleNotFoundError', 'SyntaxError')):
             return 'Blocked', 'the check could not load'
         return 'Valid-Red', 'the test ran and failed'
-    return 'Missing', 'no canary is registered for ' + event['obligation']
+    return 'Missing', 'no check is recorded for ' + event['obligation']
 
 
 # Collecting ----------------------------------------------------------------------------------
@@ -400,7 +389,7 @@ def events(state, report, gate_notes):
     rows = (report or {}).get('rows', [])
     control = next((r['feature'] + '/' + r['test'] for r in rows
                     if r['status'] == 'green' and r['test'] != 'wiring'), None)
-    for c in (report or {}).get('canaries', []):
+    for c in (report or {}).get('faults', []):
         if c['kind'] == 'changed' and not c.get('cleared') and c.get('step') != 'report correction':
             found.append(dict(order=len(found), lane='Build/card:' + c['feature'],
                               address=c['test'], obligation='frozen test unchanged',
@@ -620,17 +609,15 @@ def audit(o, ask=None, hashing=None):
         record['First Divergence'].update(basis='reported')
         record['First Divergence'].setdefault('why', 'walk incomplete: ' + gaps_[0])
 
-    # Canary
-    canaries = list(o.get('canaries') or [])
-    status, why = canary_status(chosen, report, canaries)
-    record['Canary Status'] = dict(value=status, why=why)
-    cite['Canary Status'].append(w.add('canary', 'coverage', dict(
-        registry=o.get('registry'),
-        explicit_canaries=canaries, report_canaries=(report or {}).get('canaries', [])[:20],
+    # Check
+    status, why = check_status(chosen, report)
+    record['Check Status'] = dict(value=status, why=why)
+    cite['Check Status'].append(w.add('check', 'coverage', dict(
+        faults=(report or {}).get('faults', [])[:20],
         looked_for=chosen and chosen['obligation'])))
-    flowed = ((chosen or {}).get('row') or {}).get('flow')
-    if flowed:                  # where the red test went; flow is never evidence for a ruling
-        w.add('canary', 'flow', flowed)
+    trail = ((chosen or {}).get('row') or {}).get('trail')
+    if trail:                   # the functions the red test entered; never evidence for a ruling
+        w.add('check', 'trail', trail)
 
     # What each gate said it did. An account is a report, not a fact.
     shown, left = gate_accounts(state, lane, o.get('gate_notes') or {})
@@ -857,8 +844,8 @@ def audit(o, ask=None, hashing=None):
             actual=str(first['defect'])[:300],
             why="reported, not verified: from the judge's own account")
         cite['First Divergence'] += [first['witness']]
-        status, why = canary_status(dict(obligation='gate verdict'), report, canaries)
-        record['Canary Status'] = dict(value=status, why=why)
+        status, why = check_status(dict(obligation='gate verdict'), report)
+        record['Check Status'] = dict(value=status, why=why)
         record['Class'] = dict(value='Evidence Defect', why='the admitting check cannot be trusted',
                                rival='Never-Built', by='code')
         cite['Class'] += [first['witness']]
@@ -1075,25 +1062,8 @@ def publish(record, out):
     return path
 
 
-def registry(session):
-    """What Canary was told to expect and saw read, counted by site. Read-only."""
-    path = Path(session)/'canary.sqlite'
-    if not path.is_file():
-        return None
-    db = sqlite3.connect(f'file:{path.resolve().as_posix()}?mode=ro', uri=True)
-    try:
-        sites = {}
-        for site, in db.execute('select site from reads'):
-            sites[site] = sites.get(site, 0) + 1
-        return dict(reads_by_site=sites, **{
-            table: db.execute(f'select count(*) from {table}').fetchone()[0]
-            for table in ('expected', 'reads', 'conflicts')})
-    finally:
-        db.close()
-
-
 def options(args):
-    state = load(Path(args.session)/'CanaryBox.json') if args.session else None
+    state = load(Path(args.session)/'run.json') if args.session else None
     returned, unconsumed = [], []
     if args.replies:
         done = {p.name for p in Path(args.consumed).glob('*.json')}
@@ -1108,15 +1078,14 @@ def options(args):
     report_ = args.report or (out/'report.json' if (out/'report.json').is_file() else None)
     previous = args.previous or (earlier[-1] if earlier else None)
     return dict(session=session, nodes=read_nodes(session, state),
-                registry=registry(session) if session else None, state=state, gate_notes=load(args.gate_notes), report=load(report_), previous=load(previous),
+                state=state, gate_notes=load(args.gate_notes), report=load(report_), previous=load(previous),
                 manifest=load(args.manifest), subject=args.subject,
                 beats=load(args.heartbeat) or {}, now=args.now or time.time(), budget=args.budget,
                 returned=returned, unconsumed=unconsumed,
                 env=[load(p) for p in args.env] if args.env else None,
                 doctrine=args.doctrine, spec=args.spec, asked=args.asked,
                 asked_before=args.asked_before,
-                reply=load(args.reply), canaries=load(args.canaries) if args.canaries else None,
-                changed=args.changed, modules=args.modules)
+                reply=load(args.reply), changed=args.changed, modules=args.modules)
 
 
 def main(argv=None):
@@ -1125,7 +1094,7 @@ def main(argv=None):
     p.add_argument('--out', required=True)
     for name in ('--session', '--report', '--previous', '--manifest', '--subject', '--heartbeat',
                  '--replies', '--consumed', '--doctrine', '--asked', '--ask', '--reply',
-                 '--packet', '--canaries', '--gate-notes'):
+                 '--packet', '--gate-notes'):
         p.add_argument(name)
     p.add_argument('--asked-before', action='store_true')
     p.add_argument('--all', action='store_true', help='one ruling for each distinct stall')

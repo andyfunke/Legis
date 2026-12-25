@@ -1,6 +1,5 @@
 // Parser half of spot_heal.py for TypeScript. TYPESCRIPT names the installed `typescript` package.
-// usage: node ts_nodes.mjs outline FILE | single NAME FILE_WITH_PATCH | blank FILE | sites SUFFIX < FILE
-import { createHash } from 'crypto';
+// usage: node ts_nodes.mjs outline FILE | single NAME FILE_WITH_PATCH | blank FILE
 import { createRequire } from 'module';
 import fs from 'fs';
 const require = createRequire(import.meta.url);
@@ -51,12 +50,9 @@ function fingerprint(root) {
 function outline(text) {
   const source = parse(text);
   const found = [];
-  const visit = (n, outer) => {
+  const visit = (n) => {
     const hit = named(n);
     if (hit) {
-      // The name canary sites use, so both graphs can be compared.
-      const qualified = outer ? outer + '.' + hit.name : hit.name;
-      outer = qualified;
       const calls = [];
       const inner = (c) => {
         if (ts.isCallExpression(c)) {
@@ -68,12 +64,12 @@ function outline(text) {
       inner(hit.node);
       const start = hit.holder.getStart(), end = hit.holder.getEnd();
       found.push({
-        name: hit.name, qualified, start, end, calls, fingerprint: fingerprint(hit.holder),
+        name: hit.name, start, end, calls, fingerprint: fingerprint(hit.holder),
         line: source.getLineAndCharacterOfPosition(start).line + 1,
         endLine: source.getLineAndCharacterOfPosition(end).line + 1,
       });
     }
-    ts.forEachChild(n, (c) => visit(c, outer));
+    ts.forEachChild(n, visit);
   };
   visit(source);
   return { nodes: found, errors: source.parseDiagnostics.map((d) => String(ts.flattenDiagnosticMessageText(d.messageText, ' '))) };
@@ -97,53 +93,8 @@ function blank(text) {
     .reduce((out, [s, e, t]) => out.slice(0, s) + t + out.slice(e), text);
 }
 
-// Where a canary may go: just inside the brace of a function, a branch arm or a loop body.
-// Positions are code points, as Python counts them.
-function sites(text, suffix) {
-  const source = ts.createSourceFile('x' + suffix, text, ts.ScriptTarget.Latest, true);
-  const found = [], gaps = [];
-  const line = (n) => source.getLineAndCharacterOfPosition(n.getStart(source)).line + 1;
-  const add = (fn, kind, block) => {
-    if (!ts.isBlock(block)) {
-      gaps.push({ function: fn, kind, line: line(block), why: 'no braces' });
-      return;
-    }
-    found.push({
-      position: [...text.slice(0, block.getStart(source) + 1)].length, line: line(block),
-      function: fn, kind, block: block.statements.length ? digest(fingerprint(block.statements[0])) : '',
-    });
-  };
-  const visit = (n, fn, outer) => {
-    if (ts.isConstructorDeclaration(n) && n.body) {
-      gaps.push({ function: 'constructor', kind: 'enter', line: line(n), why: 'constructor' });
-      return;
-    }
-    const hit = named(n);
-    if (hit) {
-      fn = outer ? outer + '.' + hit.name : hit.name;
-      add(fn, 'enter', hit.node.body);
-      outer = fn;
-    } else if (fn && ts.isIfStatement(n)) {
-      add(fn, 'arm', n.thenStatement);
-      if (n.elseStatement && !ts.isIfStatement(n.elseStatement)) add(fn, 'arm', n.elseStatement);
-    } else if (fn && ts.isCatchClause(n)) {
-      add(fn, 'arm', n.block);
-    } else if (fn && (ts.isForStatement(n) || ts.isForOfStatement(n) || ts.isForInStatement(n)
-        || ts.isWhileStatement(n) || ts.isDoStatement(n))) {
-      add(fn, 'loop', n.statement);
-    }
-    ts.forEachChild(n, (c) => visit(c, fn, outer));
-  };
-  visit(source, null, null);
-  return { sites: found, gaps, errors: source.parseDiagnostics.map((d) => String(ts.flattenDiagnosticMessageText(d.messageText, ' '))) };
-}
-
-const digest = (text) => createHash('sha256').update(text).digest('hex').slice(0, 16);
-
 const [mode, a, b] = process.argv.slice(2);
-if (mode === 'sites') {
-  process.stdout.write(JSON.stringify(sites(fs.readFileSync(0, 'utf8'), a)));
-} else if (mode === 'blank') {
+if (mode === 'blank') {
   process.stdout.write(blank(fs.readFileSync(a, 'utf8')));
 } else if (mode === 'outline') {
   process.stdout.write(JSON.stringify(outline(fs.readFileSync(a, 'utf8'))));

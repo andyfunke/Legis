@@ -48,18 +48,6 @@
       "recipient": "horus",
       "output": "epoch_delivery"
     },
-    "canary.expected": {
-      "recipient": "canary",
-      "output": "placement_roster"
-    },
-    "canary.actual": {
-      "recipient": "canary",
-      "output": "read_receipt"
-    },
-    "canary.settle": {
-      "recipient": "canary",
-      "output": "matrix"
-    },
     "ada.checkpoint": {
       "recipient": "lovelace",
       "output": "continuation_decision"
@@ -68,8 +56,8 @@
       "recipient": "janus",
       "output": "rival_ruling"
     },
-    "reaper.inquire": {
-      "recipient": "reaper",
+    "ariadne.audit": {
+      "recipient": "ariadne",
       "output": "finding"
     },
     "horus.flash": {
@@ -204,7 +192,7 @@
         ],
         [
           "CUT",
-          "horus.settle canary.settle reaper.inquire",
+          "horus.settle ariadne.audit",
           "ROOT"
         ]
       ]
@@ -224,7 +212,7 @@
         ],
         [
           "CUT",
-          "horus.settle canary.settle reaper.inquire",
+          "horus.settle ariadne.audit",
           "ROOT",
           "EACH_CARD"
         ]
@@ -243,7 +231,7 @@
         ],
         [
           "CUT",
-          "horus.settle canary.settle reaper.inquire",
+          "horus.settle ariadne.audit",
           "EACH_CARD"
         ]
       ]
@@ -270,7 +258,7 @@
         ],
         [
           "CUT",
-          "horus.settle canary.settle reaper.inquire",
+          "horus.settle ariadne.audit",
           "ROOT",
           "EACH_EDGE",
           "GRAPH"
@@ -288,7 +276,7 @@
         ],
         [
           "CUT",
-          "horus.settle canary.settle reaper.inquire",
+          "horus.settle ariadne.audit",
           "ROOT"
         ]
       ]
@@ -304,7 +292,7 @@
         ],
         [
           "CUT",
-          "horus.settle canary.settle reaper.inquire",
+          "horus.settle ariadne.audit",
           "ROOT"
         ],
         [
@@ -321,7 +309,7 @@
     "lanes": [
       [
         "CUT",
-        "horus.settle canary.settle reaper.inquire"
+        "horus.settle ariadne.audit"
       ],
       [
         "OWNER",
@@ -329,11 +317,11 @@
       ],
       [
         "EACH_READER",
-        "canary.expected reader.execute canary.actual @reader"
+        "reader.execute @reader"
       ],
       [
         "JOIN",
-        "horus.epoch_join @join canary.settle ada.rejoin"
+        "horus.epoch_join @join ada.rejoin"
       ]
     ]
   },
@@ -368,12 +356,6 @@
       "G4",
       "G5",
       "G6"
-    ],
-    "flash": [
-      "finding",
-      "grant",
-      "owner",
-      "original_revision"
     ],
     "return": [
       "caller_ticket",

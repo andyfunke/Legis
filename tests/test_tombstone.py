@@ -112,7 +112,7 @@ class Planted(unittest.TestCase):
         self.assertEqual(names, ['born', 'armed'])
         reached, breaks = walk.walk(self.home, stone['record'])
         self.assertEqual(breaks, [])
-        self.assertEqual([n['op'] for n in reached], ['canary.armed', 'canary.born', 'spec'])
+        self.assertEqual([n['op'] for n in reached], ['case.armed', 'case.born', 'spec'])
 
     # 2
     def test_the_same_defect_returning_reopens_the_case_and_its_readers(self):
@@ -129,7 +129,7 @@ class Planted(unittest.TestCase):
                          ('reopened', 'recurred', 'no'))
         self.assertEqual(again['case'], stone['case'])                # no second case
         self.assertEqual(again['readers'], ['b'])
-        self.assertIn('recurred', {c['kind'] for c in back['canaries']})
+        self.assertIn('recurred', {c['kind'] for c in back['faults']})
         self.assertFalse(back['green'])
         healed = self.run_report()
         self.assertEqual(self.one(healed)['state'], 'armed')
@@ -290,7 +290,7 @@ class Planted(unittest.TestCase):
         self.assertEqual(self.calls(), [])
         shutil.rmtree(self.home)                                       # blanket clearing
         cleared = self.run_report()
-        self.assertIn('lost', {c['kind'] for c in cleared['canaries']})
+        self.assertIn('lost', {c['kind'] for c in cleared['faults']})
         self.assertFalse(cleared['green'])
         self.assertFalse(self.run_report()['green'], 'the loss is not forgotten')
 
@@ -300,7 +300,7 @@ class Planted(unittest.TestCase):
         log.write_text(log.read_text().splitlines()[0] + '\n')
         result = self.run_report(heal=False)
         self.assertFalse(result['green'])
-        self.assertIn('lost', {c['kind'] for c in result['canaries']})
+        self.assertIn('lost', {c['kind'] for c in result['faults']})
 
     # other limits
     def test_without_a_lawful_neighbour_a_case_stays_pending(self):
@@ -390,7 +390,7 @@ class Readers(unittest.TestCase):
     def test_ariadne_reads_a_recurrence(self):
         import audit
         stone = dict(feature='a', test='t', verdict='recurred', case='a.t-1')
-        status, why = audit.canary_status(dict(obligation='a/t'), dict(tombstones=[stone]), [])
+        status, why = audit.check_status(dict(obligation='a/t'), dict(tombstones=[stone]))
         self.assertEqual(status, 'Valid-Red')
         self.assertIn('a.t-1', why)
 

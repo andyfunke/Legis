@@ -149,8 +149,8 @@ class Slices(unittest.TestCase):
     def test_a_key_numbered_elsewhere_gets_its_name_in_the_one_table(self):
         store = Store(self.dir/'n')
         path = store.place(store.place(store.top('toy'), 'epoch', 'maker'), 'file', 'm.py')
-        for number in (1, 2, 1):
-            store.learn(store.hashing.child(path, 'function', number), 'make')
+        for name in ('make', 'make 2', 'make'):
+            store.place(path, 'function', name)
         self.assertEqual([n for _, n in Store(self.dir/'n').names.rows()],
                          ['maker', 'm.py', 'make', 'make 2'])
         self.assertTrue(store.place(path, 'function', 'pack').endswith('d00300000000'))
