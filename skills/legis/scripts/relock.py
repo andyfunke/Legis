@@ -121,15 +121,15 @@ def pin_chiron(chiron, legis, horus, also=()):
         commit, module = commits[name], lock['skills'][name]
         module['commit'] = index['modules'][name]['commit'] = commit
         template['bindings'][name]['commit'] = pantheon['skills'][name]['commit'] = commit
+        there = git(clone, 'ls-tree', '-r', '--name-only', commit).decode().split('\n')
+        for relative in [r for r, i in module['files'].items() if i['repository_path'] not in there
+                         and i.get('repo', module['repo']) == module['repo']]:
+            del module['files'][relative]                      # a file that was removed
+            for table in index['modules'][name].values():
+                if isinstance(table, dict):
+                    table.pop(relative, None)
         if name == 'legis':
-            listed = scripts(clone, commit)
-            for relative in [r for r, i in module['files'].items() if i['repository_path'].startswith(SCRIPTS + '/')
-                             and i['repository_path'] not in listed]:
-                del module['files'][relative]                  # a script that was removed
-                for table in index['modules'][name].values():
-                    if isinstance(table, dict):
-                        table.pop(relative, None)
-            for source in listed:
+            for source in scripts(clone, commit):
                 relative = source[len('skills/legis/'):]
                 module['files'].setdefault(relative, dict(
                     path='references/patrons/legis/' + relative, repository_path=source))
