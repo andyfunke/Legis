@@ -1054,6 +1054,144 @@
    "instruction": "Horus offers a position to select only after every address it requires has settled. The frame's `prerequisites` field shows, for each of those addresses, its status, the record that settled it and its result. At a select phase reply decision \"dispatch\", `imminent` (what the step will hand on) and `epochal` (the job it belongs to). At a review phase reply decision \"accept\", \"repeat\" (with `counterexample`), \"heal\" (with `owner`), or a branch name (with `new_premise`).",
    "reply": {},
    "contracts": []
+  },
+  "legis.holes": {
+   "instruction": "Read what the rows and the types of the specification settle and list the spots they leave open. Reply `value`: the reference of that list. No worker is used.",
+   "reply": {
+    "error": {
+     "type": "str",
+     "required": false,
+     "meaning": "why it could not be done; the run goes on as without this step"
+    }
+   },
+   "contracts": []
+  },
+  "hecate.sentences": {
+   "instruction": "Write this feature's tests as plain English sentences, expand them until nothing the slice says is missing, then reduce them, naming what you dropped and why. Work from the sentences and the slice in your task. Reply `value` in the shape your task shows.",
+   "reply": {},
+   "contracts": []
+  },
+  "megistus.rules": {
+   "instruction": "Lower each sentence to the half of a row that says the rule, or say that it is no row. Work from the sentences and the slice in your task. Reply `value` in the shape your task shows.",
+   "reply": {},
+   "contracts": []
+  },
+  "megistus.cases": {
+   "instruction": "Lower each sentence to the half of a row that shows it: the case, its adverse twin and its invariant twin. You never see the rules. Work from the sentences and the slice in your task. Reply `value` in the shape your task shows.",
+   "reply": {},
+   "contracts": []
+  },
+  "legis.ask": {
+   "instruction": "Read both halves of the rows together and list the inputs on which a wrong rule would show. Reply `value`: the reference of the questions. No worker is used.",
+   "reply": {
+    "error": {
+     "type": "str",
+     "required": false,
+     "meaning": "why it could not be done; the run goes on as without this step"
+    }
+   },
+   "contracts": []
+  },
+  "megistus.answers": {
+   "instruction": "Answer each question from the sentences alone. You never see the rules. Work from the sentences and the slice in your task. Reply `value` in the shape your task shows.",
+   "reply": {},
+   "contracts": []
+  },
+  "legis.rows": {
+   "instruction": "Freeze the rows on which rules, cases and answers agree and store them. Reply `value`: the reference of the rows, of their store and of the sentences left. No worker is used.",
+   "reply": {
+    "error": {
+     "type": "str",
+     "required": false,
+     "meaning": "why it could not be done; the run goes on as without this step"
+    }
+   },
+   "contracts": []
+  },
+  "codegen.emit": {
+   "instruction": "Run the engine on this feature's rows. Reply `value`: what the engine printed, and `files`: every file it laid in. No worker is used.",
+   "reply": {
+    "error": {
+     "type": "str",
+     "required": false,
+     "meaning": "why it could not be done; the run goes on as without this step"
+    }
+   },
+   "contracts": []
+  },
+  "oracle.check": {
+   "instruction": "Compile the feature and lay in the one repair that fits the first cause. Reply `value`: what the engine printed, and `files`: every file it changed. No worker is used.",
+   "reply": {
+    "error": {
+     "type": "str",
+     "required": false,
+     "meaning": "why it could not be done; the run goes on as without this step"
+    }
+   },
+   "contracts": []
+  },
+  "oracle.choose": {
+   "instruction": "Several repairs fit what the compiler says. Reply `pick` with the name of the one that does what the slice says. If none does, reply no pick and write the repair in your copy. Change no test and no file listed in `filled`. Reply `files`: for every file you changed, its path in the product and the path of your copy; and `actor`.",
+   "reply": {
+    "pick": {
+     "type": "str",
+     "required": false,
+     "meaning": "the name of the repair that is right"
+    },
+    "files": {
+     "type": "file_map",
+     "required": false,
+     "meaning": "{path in the product: absolute path of your changed copy}"
+    },
+    "actor": {
+     "type": "nonempty_str",
+     "required": true,
+     "meaning": "who you are, as a name; a judge, runner or examiner of this work must be someone else"
+    },
+    "overflow": {
+     "type": "bool",
+     "required": false,
+     "meaning": "the host sets it when it cut the agent off"
+    },
+    "pieces": {
+     "type": "int",
+     "required": false,
+     "meaning": "the host counts the finished pieces on disk"
+    }
+   },
+   "contracts": [
+    "A.author",
+    "C.frozen"
+   ]
+  },
+  "oracle.node": {
+   "instruction": "No listed repair fits what the compiler says. Repair the feature in your copy so that it does what the slice says. Change no test and no file listed in `filled`. Reply `files`: for every file you changed, its path in the product and the path of your copy; and `actor`.",
+   "reply": {
+    "files": {
+     "type": "file_map",
+     "required": false,
+     "meaning": "{path in the product: absolute path of your changed copy}"
+    },
+    "actor": {
+     "type": "nonempty_str",
+     "required": true,
+     "meaning": "who you are, as a name; a judge, runner or examiner of this work must be someone else"
+    },
+    "overflow": {
+     "type": "bool",
+     "required": false,
+     "meaning": "the host sets it when it cut the agent off"
+    },
+    "pieces": {
+     "type": "int",
+     "required": false,
+     "meaning": "the host counts the finished pieces on disk"
+    }
+   },
+   "contracts": [
+    "A.author",
+    "C.frozen"
+   ]
   }
  },
  "lovelace": {

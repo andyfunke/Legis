@@ -88,6 +88,18 @@ class TestLegis(unittest.TestCase):
         self.assertEqual(healing["flash"], "ariadne.audit horus.flash")
         self.assertTrue(set(healing["flash"].split()) <= set(json.loads(BOOK.read_text())["operators"]))
 
+    def test_the_engines_stand_beside_the_rail_and_their_steps_exist(self):
+        book = json.loads(BOOK.read_text())
+        parts = {name: part for name, part in book["Engines"].items() if name != "purpose"}
+        steps = [step for part in parts.values() for step in part["steps"].split()]
+        self.assertEqual(len(steps), len(set(steps)))
+        self.assertLessEqual(set(steps), set(book["operators"]))
+        self.assertFalse(set(steps) & {n["operator"] for n in compile_rail(self.m)["nodes"]})
+        for part in parts.values():
+            self.assertTrue(part["otherwise"])
+            for where in part.get("before", part.get("after")).split():
+                self.assertIn(where, {**book["operators"], **book["Execution"]})
+
     def test_every_job_ends_with_settle_and_delivery_follows_it(self):
         rail = compile_rail(self.m)
         nodes = rail["nodes"]

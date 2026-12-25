@@ -426,7 +426,7 @@ def joined(pieces):
 
 # Sections an operator needs, for Patrons too long to hand over whole. Others get every section
 # except convergence recovery, which only horus.intervene runs.
-DOCTRINE = {'hecate.enumerate': ('1. Admit a charter', 'Hard rules')}
+DOCTRINE = dict.fromkeys(('hecate.enumerate', 'hecate.sentences'), ('1. Admit a charter', 'Hard rules'))
 RECOVERY = 'CC-01.1'
 
 
