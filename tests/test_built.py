@@ -1,8 +1,11 @@
 """The check of a built feature: planted additions are found, a harmless rewrite is not, nothing in the feature changes."""
+import dataclasses
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_enclosure import READY, scope
@@ -107,6 +110,23 @@ class Built(unittest.TestCase):
         more = FEE.replace('(minutes):', '(minutes, rate=150):') + '    open("log")\n\n\ndef fee_euros(minutes):\n    import time\n'
         self.assertEqual(built.surface(more, asked), [('call', 'fee_cents(minutes, rate)'), ('call', 'fee_euros(minutes)'),
                                                       ('outside', 'open'), ('outside', 'time')])
+
+    def test_a_feature_that_is_opened_first_is_asked_through_its_opening(self):
+        import mechanical
+        import slices
+        rows = Path(__file__).resolve().parent/'rows'
+        feature = (rows/'weaving.py').read_text()
+        with tempfile.TemporaryDirectory() as at:
+            slices.admit((rows/'weaving-simulator.md').read_text(), Path(at)/'ast', 'test')
+            book = mechanical.opened(Path(at)/'ast', 'card:weaving')
+        contracts = types.ModuleType('contracts')
+        for name, fields in dict(LaunchOptions=['dataDir', 'seed'], Deck=['hooks', 'name', 'rows'], Refusal=['code', ('detail', str, '')],
+                                 WeaveState=['broken', 'deck', 'hooks', 'nextRow', 'passes', 'picks', 'stops']).items():
+            setattr(contracts, name, dataclasses.make_dataclass(name, fields, frozen=True))
+        with mock.patch.dict(sys.modules, contracts=contracts):
+            of = lambda source: built.beside(built.enclosure.Rows(book, 'weaving'), source, built.opener(book, 'weaving', source))
+            self.assertIsNone(of(feature))
+            self.assertEqual(of(feature.replace('count > 10000', 'count > 9999'))['run'][-1], ('weave', 10000))
 
     def test_an_open_piece_is_named_and_the_feature_stays_as_it_is(self):
         with tempfile.TemporaryDirectory() as folder:

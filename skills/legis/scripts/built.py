@@ -10,6 +10,8 @@ Three questions, each answered by running or reading the code:
 look at, because a piece the rows demand can be written so that its change shows nothing. Nothing is ever taken out here.
 
 usage: built.py MODULE.py TESTDIR PATH[:PATH]     -> one line of JSON
+       built.py rows STORE SCOPE MODULE.py TESTDIR --out FILE [--beside]
+                                                  all three questions; --beside asks the third one only
 """
 import ast
 import importlib.machinery
@@ -27,6 +29,7 @@ from collections import deque
 from pathlib import Path
 
 import enclosure
+import versions
 
 OTHER = {ast.Eq: ast.NotEq, ast.NotEq: ast.Eq, ast.Lt: ast.LtE, ast.LtE: ast.Lt, ast.Gt: ast.GtE, ast.GtE: ast.Gt,
          ast.Is: ast.IsNot, ast.IsNot: ast.Is, ast.In: ast.NotIn, ast.NotIn: ast.In,
@@ -260,8 +263,39 @@ def runs(rows, source):
                     yield *first, (before[0], *before[1]), *[small] * (count + 1), (after[0], *after[1])
 
 
-def beside(rows, source, call=None):
+def within(seconds, ask, given):
+    """An operation that does not come back is a wrong answer too."""
+    if not seconds:
+        return ask(*given)
+
+    def late(*_):
+        raise TimeoutError
+    signal.signal(signal.SIGALRM, late)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        return ask(*given)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+
+
+def opener(book, name, source):
+    """call() for a feature that is opened by a call: each time a fresh one, {operation: function}."""
+    ops, scope = {n: o for n, o in book['ops'].items() if o['owner'] == name}, {}
+    exec(f"from contracts import {', '.join(sorted(book['fields']))}\nclass Given:\n    pass\n{versions.answers(book)}", scope)
+    make = fresh(source)
+
+    def call():
+        code, app = {**scope, **make()}, {}
+
+        def opens(*given):
+            app['is'] = eval(versions.opened(ops[book['opening']], given), code)
+        return {n: opens if n == book['opening'] else lambda *given, n=n: getattr(app['is'], n)(*given) for n in ops}
+    return call
+
+
+def beside(rows, source, call=None, seconds=None):
     """The first run whose answers differ: {'run', 'step', 'want', 'got'} or None.
+    seconds: how long one operation may take; without it, as long as it wants.
     call(): a fresh feature as {operation: function}, when it isn't a module of plain functions. When the rows bound every input, every input there is is asked."""
     keep, alone = sys.stdout, call or fresh(source)
     with open(os.devnull, 'w') as sys.stdout:
@@ -272,7 +306,7 @@ def beside(rows, source, call=None):
                     want, env = rows.run(name, rows.step(name, given, env))
                     env = rows.keep(env)
                     try:
-                        got = rows.answer(feature[name](*given))
+                        got = rows.answer(within(seconds, feature[name], given))
                     except Exception as error:
                         got = 'refuses', type(error).__name__
                     if repr(got) != repr(want):
@@ -300,6 +334,22 @@ def fresh(source):
     return call
 
 
+def whole(store, scope, module, folder, out, only=False):
+    """The three questions for one feature with rows, into a file."""
+    import mechanical
+    book, source = mechanical.opened(store, scope), Path(module).read_text()
+    rows, began = enclosure.Rows(book, book['name']), time.time()
+    found = {} if only else dict(open_pieces(module, folder, [p for p in sys.path if p]), surface=surface(source, rows.source()))
+    tests = names(folder)
+    base = _answer(*_start(str(Path(module).resolve()), source, [p for p in sys.path if p], tests, str(Path(folder).resolve()))) if tests else {}
+    slow = max([v[1] for v in (base or {}).values()], default=0)         # the slowest test: the measure for one that hangs
+    found['beside'] = beside(rows, source, opener(book, book['name'], source) if book['opening'] else None, 10 * max(slow, time.time() - began))
+    Path(out).write_text(json.dumps(found))
+
+
 if __name__ == '__main__':
     sys.dont_write_bytecode = True
-    print(json.dumps(open_pieces(sys.argv[1], sys.argv[2], sys.argv[3].split(':'))))
+    if sys.argv[1] == 'rows':
+        whole(*sys.argv[2:6], sys.argv[7], '--beside' in sys.argv)
+    else:
+        print(json.dumps(open_pieces(sys.argv[1], sys.argv[2], sys.argv[3].split(':'))))

@@ -204,9 +204,8 @@ def root(pieces):
     """The whole-product position: every rule and shared contract, and the epoch table, which holds
     the order in which the parts are handed to each other. Not the other per-epoch rows."""
     wanted = ('Port', 'Type', 'Consumer', 'Command', 'Quantity')
-    start = [i for i, p in enumerate(pieces)      # ROOT's own rows (Row '...-ROOT') are its joins
-             if p['kind'] == 'rule' or (p['kind'] == 'row' and (p['columns'][0] in wanted
-                                                              or p['columns'][0] == 'Row' and p['row'][0].endswith('-ROOT')))]
+    start = [i for i, p in enumerate(pieces)
+             if p['kind'] == 'rule' or (p['kind'] == 'row' and p['columns'][0] in wanted)]
     if prefixed(pieces):
         start += [i for i, p in enumerate(pieces) if p['kind'] in ('text', 'row')
                   and p.get('columns', [''])[0] != 'Epoch'

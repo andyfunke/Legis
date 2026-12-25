@@ -96,6 +96,40 @@ class Mechanical(unittest.TestCase):
                 f'        self.assertEqual(fee.fee({given}), {min(given, 9)})\n')
             self.assertEqual(json.loads(self.run_('closes', self.at/'open.json', self.at/'tests')), left)
 
+    def test_a_row_whose_case_contradicts_its_code_leaves_the_tests_of_its_operation_out(self):
+        self.admit('parking', '150 * ceil(minutes / 30)', '100 * ceil(minutes / 30)')
+        tree, open_, _, _ = self.cases('card:Fee')
+        with self.assertRaisesRegex(ValueError, 'no case'):                 # a wrong expectation is never frozen
+            mechanical.inventory('card:Fee', tree, 'source')
+        self.assertTrue(open_)
+
+    def test_the_rubric_rows_of_an_epoch_are_not_rows_as_code(self):
+        row = dict(kind='row', row=['RB-01-Fee', 'R04'])
+        self.assertFalse(mechanical.coded(dict(row, columns=['Row', 'Identity', 'Scope', 'Positive'])))
+        self.assertTrue(mechanical.coded(dict(row, columns=['Row', 'Operation', 'Kind', 'When', 'Declares'])))
+
+    def test_the_whole_application_reads_its_own_rows_and_english_reads_what_it_read_before(self):
+        self.admit('parking')
+        st = slices.Store(self.at/'ast')
+        own = {p['row'][0] for p in mechanical.packet(st, 'ROOT') if mechanical.coded(p) and p['row'][0].endswith('-ROOT')}
+        self.assertTrue(own)
+        self.assertFalse(own & {p['row'][0] for p in slices.packet(st, 'ROOT')[1] if p['kind'] == 'row'})
+        self.assertEqual(mechanical.packet(st, 'Fee'), slices.packet(st, 'Fee')[1])
+
+    def test_a_step_runs_from_its_frame_and_a_failure_is_an_answer(self):
+        self.admit('parking')
+        frame = dict(do='cases', store=str(self.at/'ast'), scope='card:Fee', folder=str(self.at/'step'), script=dict(path=str(SCRIPT)))
+        beats = []
+        done = mechanical.perform(frame, active=beats.append)
+        self.assertTrue(beats and set(beats) == {'tool'})
+        record = mechanical.inventory('card:Fee', json.loads(Path(done['value']).read_text()), 'source')
+        (self.at/'record.json').write_text(json.dumps(record))
+        laid = mechanical.perform(dict(frame, do='write', cases=str(self.at/'record.json')), self.at/'laid')
+        self.assertEqual({Path(f).parent for f in laid['files']}, {(self.at/'laid').resolve()})
+        lost = mechanical.perform(dict(frame, scope='card:Nobody'))
+        self.assertIsNone(lost['value'])
+        self.assertTrue(lost['error'])
+
     def test_no_fixed_number_bounds_the_search(self):
         text = SCRIPT.read_text() + SCRIPT.with_name('enclosure.py').read_text()
         for word in ('SEARCH', 'WALKS', 'RUNS', 'WIDER', '20000', 'range(4)'):

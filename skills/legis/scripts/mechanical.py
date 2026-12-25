@@ -7,6 +7,7 @@ usage: mechanical.py cases STORE SCOPE [--read FILE ...] --out DIR
                                                       DIR/open.json: the rows English takes over, with their survivors
        mechanical.py write STORE SCOPE [--read FILE ...] --cases FILE --out DIR [--whole]
                                                       the tests, a witness beside them
+                                                      --found DIR/found.pickle: the choice of that firing, not searched for again
        mechanical.py closes DIR/open.json TESTS [PATH ...]  the survivors that English's tests let through
        mechanical.py find DIR WHAT                       the tests a rule or key gave, or the keys a test came from
 STORE is what slices.py admitted. One firing opens the pieces of its own epoch by key@revision, no
@@ -18,18 +19,23 @@ declarants.py reads the rules, versions.py makes every wrong version, enclosure.
 processors, andyfunke/archimedes chooses: reduce_cases merges inputs that no wrong version tells apart, decoder reads
 the choice back. The suite is closed when no wrong version is open. A SIGTERM ends the search with what it has. An
 open sentence is a cut, and so is a row with a survivor.
+
+A host calls perform(frame): one line for every step of this Testgen that Horus hands to the bound runner.
 """
 import argparse
 import ast
 import hashlib
 import json
 import os
+import pickle
 import random
 import re
+import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import time
 from collections import Counter
 from itertools import combinations
 from pathlib import Path
@@ -181,6 +187,24 @@ def smallest(duties):
     return taken, least
 
 
+def coded(piece):
+    """A row that is one duty with its code. The rubric rows of an epoch (Row, Identity, Scope, ...) are not."""
+    return piece['kind'] == 'row' and piece['columns'][0] == 'Row' and {'Kind', 'Declares'} <= {*piece['columns']}
+
+
+def packet(st, name):
+    """The pieces a scope's rows are read from: its own slice, and for ROOT its rows (R07-ROOT) as well. They stay out
+    of the slice that English reads, which is the same with this Testgen and without it."""
+    _, pieces = slices.packet(st, name)
+    if name != 'ROOT':
+        return pieces
+    every = [dict(json.loads(st.get(r)), key=r) for r in json.loads(st.get(slices.genesis(st.root)))['out']]
+    own = [i for i, p in enumerate(every) if coded(p) and p['row'][0].endswith('-ROOT')]
+    had = {p['key'] for p in pieces}
+    return [every[i] for i in slices.with_context(every, {i for i, p in enumerate(every) if p['key'] in had} | slices.closure(every, own))] \
+        if own else pieces
+
+
 def opened(store, scope, settled=()):
     """One epoch's own pieces and nothing else, read. ROOT adds what the features' firings settled."""
     st = slices.Store(store)
@@ -189,9 +213,12 @@ def opened(store, scope, settled=()):
     for e in epochs.values():
         if e['keys'] != [p['key'] for p in slices.packet(st, e['name'])[1]]:
             raise SystemExit(f"{e['name']}: its suite came from another revision of the specification")
-    _, pieces = slices.packet(st, name)
+    pieces = packet(st, name)
     keys, text = [p['key'] for p in pieces], slices.joined(pieces)
     book = declarants.read(text, name, epochs)
+    other = sorted({o['module'] for o in book['ops'].values() if not o['module'].endswith('.py')})
+    if other:
+        raise SystemExit('rows as code are Python, and this is not: ' + ', '.join(other))
     for e in epochs.values():
         book['ops'].update(e['ops'])
         book['state'].update({e['name']: e['state']} if e['state'] else {})
@@ -341,6 +368,7 @@ def suite(book, scope, together=TIED, tell=lambda state: None, stop=lambda: Fals
         units = [name]
     tests, open_, never, least, told_by, endings, alive, tried = [], [], [], 0, set(), {}, [], Counter()
     for of in units:
+        first = len(tests)
         op = ops.get(of) or book['joins'].get(of) or dict(ops[next(
             n for n, o in ops.items() if o['owner'] == of)], params=[], rows=[])
         text = {o: versions.module(book, o) for o in dict.fromkeys(
@@ -414,6 +442,7 @@ def suite(book, scope, together=TIED, tell=lambda state: None, stop=lambda: Fals
             if any(wrong[i][0].startswith(e['rule'] + ':') for i in shown[g]):
                 told_by.add(e['rule'])                               # it tells the row from a wrong one
         rules = {w[0].split(':')[0] for w in wrong} - {''}
+        against = any('do not give' in o[2] and o[0] in {e['rule'] for e in worked} for o in open_)
         given = {repr(g): g for g in sorted(pool, key=size)}
         merged = archimedes.reduce_cases(given, lambda g: frozenset(duties[g]), duties, {
             i: (lambda g, i=i: i in shown[g]) for i in range(len(wrong))})
@@ -432,6 +461,11 @@ def suite(book, scope, together=TIED, tell=lambda state: None, stop=lambda: Fals
                               shows=len(shown[g]), wrong=[change[i] for i in falsifiers[g] or sorted(shown[g])[:1]], keeps=bool(keeps)))
         open_ += [(rule, name, f'{rule}: none of its cases tells it from a wrong version')
                   for rule in sorted(rules - told_by)]
+        if against:                                              # what the rows answer here is wrong somewhere: no test on it
+            said = {o[0] for o in open_}
+            open_ += [(rule, name, f'{rule}: it answers together with a row that contradicts its own case') for rule in sorted(rules - said)]
+            del tests[first:]
+            continue
         if name != 'ROOT' and not keeps:                         # the same operation asked again
             gives = [g for g in chosen if not refused(answer[g])]
             two = [max(gives, key=lambda g: (type(answer[g][1]) is int and answer[g][1], g))]
@@ -487,20 +521,34 @@ def left(book, scope, found):
     return [*rows.values()]
 
 
+ONE_BY_ONE = """import json, sys, unittest
+class Each(unittest.TestResult):
+    seen = {}
+    def stopTest(self, test):
+        bad = {t.id() for t, _ in (*self.failures, *self.errors, *self.skipped)}
+        self.seen[test.id()] = test.id() not in bad
+unittest.defaultTestLoader.discover(sys.argv[1]).run(Each())
+print(json.dumps(Each.seen), file=sys.__stdout__)
+"""
+
+
 def closes(open_file, tests, paths=()):
-    """{row: the survivors that these tests still let through}, for the rows that have any. A test counts when it is
-    green on the rows as code and red on the survivor."""
+    """{row: the survivors that these tests still let through}, for the rows that have any. A survivor is struck off by
+    one test that is green on the rows as code and red on it."""
     def green(modules):
         with tempfile.TemporaryDirectory() as folder:
             for name, code in modules.items():
                 target = Path(folder)/name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(code)
-            done = subprocess.run([sys.executable, '-B', '-m', 'unittest', 'discover', '-s', str(tests)], capture_output=True, text=True,
-                                  env={**os.environ, 'PYTHONPATH': os.pathsep.join([folder, *map(str, paths)])})
-            return done.returncode == 0 and 'Ran 0 tests' not in done.stderr
+            done = subprocess.run([sys.executable, '-B', '-c', ONE_BY_ONE, str(tests)], capture_output=True, text=True, cwd=folder,
+                                  env={**os.environ, 'PYTHONPATH': os.pathsep.join([folder, *map(str, paths)])}, preexec_fn=enclosure._idle)
+            try:
+                return {t for t, good in json.loads(done.stdout.splitlines()[-1]).items() if good}
+            except (IndexError, ValueError):
+                return set()
     return {row['row']: still for row in json.loads(Path(open_file).read_text()) for still in [
-        [s['why'] for s in row['survivors'] if not green(s['right']) or green(s['wrong'])]] if still}
+        [s['why'] for s in row['survivors'] if not green(s['right']) - green(s['wrong'])]] if still}
 
 
 def write(book, scope, found, cases, out, whole):
@@ -606,8 +654,18 @@ def marks(test_text, keys):
             red, green = bool(reach), not reach
             out[f'{cls.name}.{fn.name}'] = dict(
                 born_red=red, born_green=green, admitted=red and not green and bool(keys),
-                why='reaches the feature' if red else 'reaches nothing built: a corpse')
+                sha=hashlib.sha256((ast.get_source_segment(test_text, fn) or '').encode()).hexdigest(), why='reaches the feature' if red else 'reaches nothing built: a corpse')
     return out
+
+
+def without(test_text, names):
+    """The file without these tests: one that was turned back is not left standing beside its successor."""
+    lines, out = test_text.splitlines(keepends=True), set()
+    for cls in [n for n in ast.parse(test_text).body if isinstance(n, ast.ClassDef)]:
+        for fn in cls.body:
+            if isinstance(fn, ast.FunctionDef) and f'{cls.name}.{fn.name}' in names:
+                out.update(range(fn.lineno - 1, fn.end_lineno))
+    return ''.join(line for i, line in enumerate(lines) if i not in out)
 
 
 def find(folder, what):
@@ -647,6 +705,62 @@ def summary(folder, cases_file):
     return dict(error=None, cases=sum(1 for c in kids if not c.get('cut')), cut=cut, rejected=rejected, kept=kept, same=same)
 
 
+def command(frame):
+    """The command line of one step, from the frame Horus hands over."""
+    do, folder, script = frame['do'], Path(frame['folder']), Path(frame['script']['path'])
+    at = [frame['store'], frame['scope']]
+    if do == 'built':
+        return [script.with_name('built.py'), 'rows', *at, frame['module'], frame['tests'], '--out', folder/'built.json',
+                *['--beside'] * bool(frame.get('again'))]
+    read = ['--read', *frame['read']] if frame.get('read') else []
+    if do == 'cases':
+        return [script, do, *at, '--out', folder, *read]
+    return [script, do, *at, '--cases', frame['cases'], '--found', folder/'found.pickle', '--out', folder/'tests', *read,
+            *['--whole'] * (frame['scope'] == 'ROOT')]
+
+
+def perform(frame, tests=None, paths=(), active=lambda kind: None, stop=lambda: False):
+    """One step of this Testgen for the bound runner, on processors nobody else wants. -> its part of the reply.
+
+    tests    the folder the frozen tests of this scope lie in       paths    what the tests and the feature import from
+    active   called while it works                                  stop     True ends a search with what it has
+    A step that fails says so in `error`, and never raises: Horus gives the scope to the other Testgen."""
+    folder = Path(frame['folder'])
+    try:
+        if frame['do'] == 'closes':
+            active('tool')
+            return dict(value=closes(frame['open'], frame['tests'], paths))
+        if frame['do'] == 'cases' and folder.exists():
+            shutil.rmtree(folder)
+        folder.mkdir(parents=True, exist_ok=True)
+        with (folder/'errors.txt').open('w+') as errors:
+            work = subprocess.Popen([sys.executable, '-B', *map(str, command(frame))], stdout=errors, stderr=errors, cwd=folder,
+                                    env={**os.environ, 'PYTHONPATH': os.pathsep.join(map(str, paths))}, preexec_fn=enclosure._idle)
+            told = False
+            try:
+                while work.poll() is None:
+                    active('tool')
+                    if frame['do'] == 'cases' and not told and stop() and (folder/'enclosure.json').exists():
+                        told = work.send_signal(signal.SIGTERM) or True
+                    time.sleep(.05)
+            finally:
+                if work.poll() is None:
+                    work.kill()
+                    work.wait()
+            if work.returncode:
+                errors.seek(0)
+                return dict(value=None, error=(errors.read().strip() or f'it ended with {work.returncode}')[-600:])
+        if frame['do'] == 'write':
+            laid = []
+            for file in sorted((folder/'tests').glob('*.py')):
+                Path(tests).mkdir(parents=True, exist_ok=True)
+                laid.append(str(shutil.copy(file, Path(tests).resolve()/file.name)))
+            return dict(value=str(folder/'tests'), files=laid)
+        return dict(value=str(folder/{'cases': 'cases.json', 'built': 'built.json'}[frame['do']]))
+    except Exception as error:
+        return dict(value=None, error=f'{type(error).__name__}: {error}'[:600])
+
+
 def main():
     if sys.argv[1:2] == ['inventory']:                 # inventory CASES.json SCOPE OUT.json
         path = Path(sys.argv[2])
@@ -661,7 +775,7 @@ def main():
     parser.add_argument('do', choices=('cases', 'write', 'find'))
     parser.add_argument('store'), parser.add_argument('scope')
     parser.add_argument('--out', type=Path), parser.add_argument('--read', nargs='*', default=[])
-    parser.add_argument('--cases'), parser.add_argument('--whole', action='store_true')
+    parser.add_argument('--cases'), parser.add_argument('--whole', action='store_true'), parser.add_argument('--found', type=Path)
     parser.add_argument('--together', type=int, default=TIED)
     a = parser.parse_args()
     if a.do == 'find':
@@ -673,13 +787,17 @@ def main():
         a.out.mkdir(parents=True, exist_ok=True)
         (a.out/'enclosure.part').write_text(json.dumps(dict(state, scope=a.scope, verdict=verdict)))
         (a.out/'enclosure.part').replace(a.out/'enclosure.json')
-    found = suite(book, a.scope, a.together, *(tell, lambda: bool(halt)) * (a.do == 'cases'))
+    found = pickle.loads(a.found.read_bytes()) if a.found else dict(
+        suite(book, a.scope, a.together, *(tell, lambda: bool(halt)) * (a.do == 'cases')), keys=book['keys'])
+    if found.pop('keys') != book['keys']:
+        raise SystemExit('the suite came from another revision of the specification')
     if a.do == 'write':
         cases, old = json.loads(Path(a.cases).read_text()), (a.out/'test_whole.py').exists()
         for whole in {a.whole, a.whole or old}:                      # an earlier revision's second set is written anew too
             write(book, a.scope, found, cases, a.out, whole)
         return
     a.out.mkdir(parents=True, exist_ok=True)
+    (a.out/'found.pickle').write_bytes(pickle.dumps(dict(found, keys=book['keys'])))
     spec = lambda t: ', '.join(f"{r} {book['rules'][r]}" for r in sorted(
         {w.split(':')[0] for w, _ in t['wrong']} & {*book['rules']})) or a.scope
     tree = dict(title=a.scope, children=[dict(title=t['title'], spec=spec(t)) for t in found['tests']] + [
