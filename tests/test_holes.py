@@ -107,6 +107,20 @@ class Holes(unittest.TestCase):
         self.assertEqual([o['name'] for o in made['operations']], ['load', 'weave', 'mend', 'unweave', 'state', 'cloth'])
         self.assertEqual(made['operations'][5]['rows'], ['R10.14-weaving', 'R14.5-weaving'])
 
+    def test_what_a_sentence_says_of_create(self):
+        rule = '\n## Rules\n\nR02 • Construction • all epochs. Each epoch exports create(one argument per prerequisite). '
+        said = lambda clause, rows='': holes.settle(SPEC + rule + clause + '\n', rows)
+        plain = said('An argument is never null.')
+        self.assertEqual((plain['features']['front']['takes'], plain['features']['front']['told']), (['store'], None))
+        made = said('Two exceptions: the edges from store to front serve tests and are not constructor arguments; the rest stays.')['features']['front']
+        self.assertEqual((made['takes'], made['reads'], made['told']), ([], [], None))
+        self.assertNotIn('passes', [o['by'] for o in made['operations']])
+        for clause in ('One exception: front exports create(url: string, token: string) and is a client.', 'The arguments of front are absent in tests.'):
+            made = said(clause)
+            self.assertEqual(made['features']['front']['told'].rstrip('.'), clause[:-1])
+            self.assertEqual({s['spot'].split('/')[0] for s in made['spots'] if s['asks'] == 'code'}, {'front'})
+            self.assertIsNone(made['features']['store']['told'])
+
     def test_the_same_spec_gives_the_same_list(self):
         say = lambda: subprocess.run([sys.executable, '-B', str(SCRIPT), str(HERE / 'rows/ride-card.md')],
                                      capture_output=True, text=True, check=True).stdout

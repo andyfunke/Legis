@@ -3,7 +3,8 @@
 usage: holes.py SPEC.md [ROWS.md]       prints one JSON object; ROWS.md holds rows frozen apart from the spec
 
 features   name -> language, path, port, takes (the features its create(...) is given, in order), reads (those whose
-           operations it calls), opens (the call a row says it is opened with, or null), keeps ('row', 'open' or
+           operations it calls), opens (the call a row says it is opened with, or null), told (the clause that says how it is created,
+           when only a model can follow it: then no engine writes the feature), keeps ('row', 'open' or
            'nothing') and its operations in the order of the spec, each with args, gives and `by`:
            row     a row declares it; `rows` names them
            passes  the same operation, by name, arguments and answer, of one feature it is given; `to` names it
@@ -11,7 +12,7 @@ features   name -> language, path, port, takes (the features its create(...) is 
            open    nothing settles it
 spots      what is left for the model, in the same order, each with
            spot    feature/operation, feature/keeps, or feature/words and a number
-           asks    'pick' (one of `choices`), 'rule' (a row, or code where no row can say it) or 'keeps'
+           asks    'pick' (one of `choices`), 'rule' (a row, or code where no row can say it), 'code' (the feature is a builder's) or 'keeps'
            gives   the type of the answer
 stops      features whose rows can't be read or say more than the rules, with the reason. They are not built.
 
@@ -49,12 +50,30 @@ def together(text, rows=''):
     return text + '\n' + rows if not RULE.search(rows) else RULE.sub('', text) + '\n' + rows
 
 
+def construction(text, names):
+    """What sentences say of how a feature is created: ({feature: producers that are not arguments of its create}, {feature: a clause
+    only a model can follow}). "from a to b and c ... are not constructor arguments" is read; a create written out in words is not."""
+    name = r'(?<![-\w])(' + '|'.join(map(re.escape, sorted(names, key=len, reverse=True))) + r')(?![-\w])'
+    away, told = {}, {}
+    for clause in [c for rule in RULE.findall(text) for c in re.split(r'[.;]\s+(?=\w)', rule.split(' • ')[-1])] if names else ():
+        if re.search(r'\bnot (constructor arguments|arguments of create)\b', clause):
+            groups = re.findall(r'\bfrom ' + name + r' to ((?:(?!\bfrom\b).)*)', clause)
+            for who, to in groups:
+                for n in re.findall(name, to):
+                    away.setdefault(n, set()).add(who)
+            if not groups:
+                told.update(dict.fromkeys(re.findall(name, clause), clause))
+        else:
+            told.update((n, clause) for n in [*re.findall(name + r' exports `?create\(', clause), *re.findall(r'\barguments? of ' + name, clause)])
+    return away, told
+
+
 def before(text, names):
-    """feature -> the features named in the first field of its contract, in that order."""
-    found = {}
+    """feature -> the features named in the first field of its contract, in that order, without those a sentence takes out."""
+    found, (away, _) = {}, construction(text, names)
     for r in declarants.table(text, 'Epoch', 'Contract'):
         first = re.split(r'[,\s]+', r['Contract'].split(' ~ ')[0])
-        found[r['Epoch']] = [n for n in first if n in names]
+        found[r['Epoch']] = [n for n in first if n in names and n not in away.get(r['Epoch'], ())]
     return found
 
 
@@ -87,14 +106,14 @@ def settle(text, rows=''):
     except ValueError:                                               # a spec of plain numbers and text has no such table
         types = {}
     made, use, spots, stops, whole = features(text), reads(text), [], [], together(text, rows)
-    after = before(text, made)
+    after, (away, told) = before(text, made), construction(text, made)
     if not made:
         raise ValueError('no table names the features and their language or module')
     ruled = {r['Row'].partition('-')[2] for r in declarants.table(whole, 'Row', 'Kind', 'Declares')}
 
     ports = {name: feature.pop('given') for name, feature in made.items()}
     for name, feature in made.items():
-        given, near = [*ports[name]], use.get(name, {})
+        given, near = [*ports[name]], {w: ops for w, ops in use.get(name, {}).items() if w not in away.get(name, ())}
         book = declarants.read(whole, name, tuple(near)) if name in ruled else dict(ops={}, open=[], state={}, opening=None)
         said = [w for _, who, w in book['open'] if who]
         words = [w.removeprefix('no row for: ') for w in said if w.startswith('no row for: ')]
@@ -123,14 +142,14 @@ def settle(text, rows=''):
             else:
                 here.update(by='open')
             out.append(here)
-        left = [o for o in out if o['by'] in ('pick', 'open')]
-        feature.update(takes=after.get(name, []), reads=[w for w in near if w in made], opens=opens and opens['opens'], operations=out,
+        left, ask = [o for o in out if o['by'] in ('pick', 'open')], 'code' if name in told and not opens else 'rule'
+        feature.update(takes=after.get(name, []), reads=[w for w in near if w in made], opens=opens and opens['opens'], told=None if opens else told.get(name), operations=out,
                        keeps='open' if left else 'row' if book['state'] else 'nothing')
         if left:
             spots.append(dict(spot=f'{name}/keeps', asks='keeps', gives=None))
-        spots += [dict(spot=f"{name}/{o['name']}", asks='pick' if o['by'] == 'pick' else 'rule', gives=o['gives'],
+        spots += [dict(spot=f"{name}/{o['name']}", asks='pick' if o['by'] == 'pick' else ask, gives=o['gives'],
                        **({'choices': o['choices']} if o['by'] == 'pick' else {})) for o in left]
-        spots += [dict(spot=f'{name}/words/{i}', asks='rule', gives=None, words=w) for i, w in enumerate(words, 1)]
+        spots += [dict(spot=f'{name}/words/{i}', asks=ask, gives=None, words=w) for i, w in enumerate(words, 1)]
     return dict(types=types, features=made, spots=spots, stops=stops)
 
 
