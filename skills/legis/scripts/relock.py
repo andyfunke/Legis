@@ -3,7 +3,8 @@
 usage: relock.py horus HORUS_CLONE --legis LEGIS_CLONE [--also NAME=CLONE ...]
        relock.py chiron CHIRON_CLONE --legis LEGIS_CLONE --horus HORUS_CLONE --package OLD_PACKAGE
                  [--also NAME=CLONE ...]
---also names any other Patron whose own files changed, such as trismegistus=../trismegistus.
+--also names any other Patron whose own files changed, such as trismegistus=../trismegistus, and Archimedes and
+the engines, which stand at the top of their repositories: archimedes, testgen, codegen, oraclecompiler.
 OLD_PACKAGE is what fetch.py wrote from the lock as it was. It is updated in place to the new lock, so
 it can be tested at once; give a scratch copy. Unchanged documents come from it.
 Each Patron is pinned at the clone's HEAD. `horus` rewrites Horus's pin-lock.json for Legis; commit
@@ -21,6 +22,8 @@ from pathlib import Path
 
 REF = 'skills/chiron-constellation/references'
 SCRIPTS = 'skills/legis/scripts'
+ENGINES = dict(archimedes='andyfunke/archimedes', testgen='andyfunke/testgen', codegen='andyfunke/codegen',
+               oraclecompiler='andyfunke/oracle-compiler')     # the whole repository is the part, without its tests
 
 
 def git(clone, *args):
@@ -92,6 +95,15 @@ def pin_chiron(chiron, legis, horus, also=()):
     index = read(ref/'compendium-index.json')
     template = read(ref/'universe-template.json')
     pantheon = read(chiron/'pantheon.json')
+    for name, clone in clones.items():
+        if name in ENGINES and name not in lock['skills']:     # the first time it is named
+            at = dict(repo=ENGINES[name], commit=commits[name], entry=f'references/patrons/{name}/README.md')
+            lock['skills'][name] = dict(at, files={})
+            index['modules'][name] = dict(at, documents={}, objects={})
+            template['bindings'][name] = dict(module=name, kind='object', **at, entry_sha256=None, host_binding=None,
+                                              status='unbound', receipt=None)
+            pantheon['skills'][name] = dict(repo=at['repo'], commit=at['commit'])
+            lock['objects'].append(name)
     contents = {}
     for name in [n for n in lock['skills'] if n not in pantheon['skills']]:   # a Patron that was removed
         for table in (lock['skills'], index['modules'], template['bindings']):
@@ -136,6 +148,10 @@ def pin_chiron(chiron, legis, horus, also=()):
                 relative = source[len(f'skills/{name}/'):]
                 module['files'].setdefault(relative, dict(
                     path=f'references/patrons/{name}/{relative}', repository_path=source))
+        if name in ENGINES:
+            for source in there:
+                if source and not source.startswith(('tests/', '.')):
+                    module['files'].setdefault(source, dict(path=f'references/patrons/{name}/{source}', repository_path=source))
         for relative, item in module['files'].items():
             if item.get('commit') or item.get('repo', module['repo']) != module['repo']:
                 continue                                       # another Patron's file, pinned there
