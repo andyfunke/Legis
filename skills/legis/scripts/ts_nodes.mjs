@@ -1,4 +1,4 @@
-// Parser half of spot_heal.py for TypeScript. TYPESCRIPT names the installed `typescript` package.
+// Parser half of locate.py for TypeScript. TYPESCRIPT names the installed `typescript` package.
 // usage: node ts_nodes.mjs outline FILE | single NAME FILE_WITH_PATCH | blank FILE
 import { createRequire } from 'module';
 import fs from 'fs';

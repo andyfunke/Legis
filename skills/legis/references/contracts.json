@@ -1,10 +1,6 @@
 {
  "edition": "receipts-1",
  "contracts": {
-  "IN.size": {
-   "io": "in",
-   "kind": "limits"
-  },
   "IN.tools": {
    "io": "in",
    "kind": "limits"
@@ -99,20 +95,10 @@
    "kind": "independence",
    "text": "Change no file you judge."
   },
-  "flash.revision": {
-   "io": "out",
-   "kind": "authority",
-   "text": "Reply the new revision your correction makes."
-  },
-  "repair.independent": {
-   "io": "out",
-   "kind": "independence",
-   "text": "You must not be the judge. Do not stall."
-  },
   "enum.tree": {
    "io": "out",
    "kind": "shape",
-   "text": "Store one bounded suite of English sentences and reply its reference; every sentence names a spec line and says what is seen."
+   "text": "Store one suite of English sentences and reply its reference; every sentence names a spec line and says what is seen."
   },
   "born.marks": {
    "io": "out",
@@ -170,26 +156,6 @@
    "io": "out",
    "kind": "shape",
    "text": "Reply findings with owners, or no_material_defect true. Grant no repair."
-  },
-  "audit.finding": {
-   "io": "out",
-   "kind": "shape",
-   "text": "Reply finding, the owner of the child and original_revision. Grant no repair: Horus grants it."
-  },
-  "reader.observed": {
-   "io": "out",
-   "kind": "shape",
-   "text": "Reply the reader observed and the stored record of the read."
-  },
-  "reopen.readers": {
-   "io": "out",
-   "kind": "shape",
-   "text": "Reply readers equal to the readers of the child."
-  },
-  "rejoin.caller": {
-   "io": "out",
-   "kind": "shape",
-   "text": "Reply caller_ticket and healing_run."
   },
   "L.select": {
    "io": "out",
@@ -250,6 +216,11 @@
   "P.verdict": {
    "io": "out",
    "kind": "spec"
+  },
+  "audit.ruling": {
+   "io": "out",
+   "kind": "shape",
+   "text": "Reply cause as one of the allowed classes, owner as an epoch or handoff of this run, and why. Repair nothing."
   }
  },
  "envelope": {
@@ -287,7 +258,7 @@
    "revision": {
     "type": "nonempty_str",
     "required": true,
-    "meaning": "the frame's `revision`, copied exactly (a flash reply gives its new revision instead)"
+    "meaning": "the frame's `revision`, copied exactly"
    }
   },
   "blank": {
@@ -391,7 +362,7 @@
    "contracts": []
   },
   "hecate.enumerate": {
-   "instruction": "Write this entry's test suite in plain English, from its specification slice only. The suite covers the whole feature. No reduction, convergence, judgment or repeat. One leaf is one test: {\"title\": THE TEST AS ONE PLAIN SENTENCE, \"spec\": THE SPEC LINE IT COMES FROM, named exactly as in `spec_lines`, \"given\": THE STARTING SITUATION, \"when\": THE ONE THING THAT HAPPENS, \"then\": WHAT IS SEEN IF THE SENTENCE IS TRUE, \"absent\": WHAT MUST NOT BE SEEN (optional), \"values\": [THE EXACT VALUES THE SENTENCE STATES]}. A sentence that only forbids something must also say in `then` what is seen. Take every value from the specification; invent none. Write the tree {\"title\": TEXT, \"children\": [...]} to one file and return its reference; a branch you cut yourself is {\"title\": TEXT, \"cut\": true}. At most `case_limit` leaves and `case_bytes` bytes. When the frame holds `turned_back`, write only those sentences again, each with its \"number\", mended for the reason given; leave the rest out. Reply `value`: the reference of the stored tree.",
+   "instruction": "Write this entry's test suite in plain English, from its specification slice only. The suite covers the whole feature. No reduction, convergence, judgment or repeat. One leaf is one test: {\"title\": THE TEST AS ONE PLAIN SENTENCE, \"spec\": THE SPEC LINE IT COMES FROM, named exactly as in `spec_lines`, \"given\": THE STARTING SITUATION, \"when\": THE ONE THING THAT HAPPENS, \"then\": WHAT IS SEEN IF THE SENTENCE IS TRUE, \"absent\": WHAT MUST NOT BE SEEN (optional), \"values\": [THE EXACT VALUES THE SENTENCE STATES]}. A sentence that only forbids something must also say in `then` what is seen. Take every value from the specification; invent none. Write the tree {\"title\": TEXT, \"children\": [...]} to one file and return its reference; a branch you cut yourself is {\"title\": TEXT, \"cut\": true}. Write as many sentences as the slice has things to say, and none twice. When the frame holds `turned_back`, write only those sentences again, each with its \"number\", mended for the reason given; leave the rest out. Reply `value`: the reference of the stored tree.",
    "reply": {},
    "contracts": [
     "enum.tree"
@@ -404,6 +375,16 @@
      "type": "abs_paths",
      "required": true,
      "meaning": "the absolute path of every file you wrote or changed; at least one"
+    },
+    "overflow": {
+     "type": "bool",
+     "required": false,
+     "meaning": "the host sets it when it cut the agent off"
+    },
+    "pieces": {
+     "type": "int",
+     "required": false,
+     "meaning": "the host counts the finished pieces on disk"
     }
    },
    "contracts": [
@@ -596,6 +577,24 @@
      "report.green",
      "suite.independent"
     ]
+   },
+   "part": {
+    "instruction": "Run the report's tests for the features in `only` and their handoffs, to try one repair. Reply report: the reference of the stored rows, and actor.",
+    "reply": {
+     "report": {
+      "type": "ref",
+      "required": true,
+      "meaning": "the stored central report"
+     },
+     "actor": {
+      "type": "nonempty_str",
+      "required": true,
+      "meaning": "your name"
+     }
+    },
+    "contracts": [
+     "suite.independent"
+    ]
    }
   },
   "horus.epoch_join": {
@@ -630,61 +629,78 @@
    "contracts": [
     "audit.findings"
    ],
-   "healing": {
-    "instruction": "Name the defect the child card was suspended on. Reply finding, owner (the child card) and original_revision (the frame revision). Grant no repair: Horus grants it.",
+   "ruling": {
+    "instruction": "Name what broke first, the epoch or handoff that owns it and the function, from the slice, what was built from it, the offender and every earlier attempt. Say Evidence Defect if the test contradicts the slice, and Spec Hole if the slice does not settle it. Repair nothing. Reply `cause`, `owner`, `node`, `why`; `gap` for a Spec Hole; `test` for an Evidence Defect.",
     "reply": {
-     "finding": {
+     "cause": {
       "type": "nonempty_str",
       "required": true,
-      "meaning": "finding"
+      "meaning": "one of Never-Built, Regression (Direct), Regression (Collateral), Evidence Defect, Substrate Drift, Spec Hole (Undisclosed), Spec Hole (Undetermined)"
      },
      "owner": {
       "type": "nonempty_str",
       "required": true,
-      "meaning": "owner"
+      "meaning": "the epoch, or the handoff by its id, whose files are wrong"
      },
-     "original_revision": {
+     "node": {
+      "type": "str",
+      "required": false,
+      "meaning": "file::function that is wrong"
+     },
+     "why": {
       "type": "nonempty_str",
       "required": true,
-      "meaning": "original_revision"
+      "meaning": "what broke first, with the witness"
+     },
+     "gap": {
+      "type": "str",
+      "required": false,
+      "meaning": "for a Spec Hole: what the slice does not say"
+     },
+     "test": {
+      "type": "str",
+      "required": false,
+      "meaning": "for an Evidence Defect: the test that contradicts the slice"
      }
     },
     "contracts": [
-     "audit.finding"
+     "audit.ruling"
     ]
    }
   },
   "horus.flash": {
-   "instruction": "Make the smallest correction the granted finding names. Reply `files`, `actor`, and `revision`: the NEW revision your correction makes (not the frame's).",
+   "instruction": "Repair what makes the offenders fail. You hold the original slice, the frozen tests, what was built from it, and the offenders. Work in the folder you are given and run the tests there. Never change a test. One cause may stand behind several offenders. When earlier attempts are listed, do not repeat them. Reply `files`: for every file you changed, its path in the product and the path of your copy; `actor`; and `notes`: what was wrong.",
    "reply": {
     "files": {
-     "type": "abs_paths",
+     "type": "file_map",
      "required": true,
-     "meaning": "the absolute path of every file you wrote or changed; at least one"
+     "meaning": "{path in the product: absolute path of your changed copy}"
     },
     "actor": {
      "type": "nonempty_str",
      "required": true,
      "meaning": "who you are, as a name; a judge, runner or examiner of this work must be someone else"
     },
-    "revision": {
-     "type": "nonempty_str",
-     "required": true,
-     "meaning": "the frame's `revision`, copied exactly (a flash reply gives its new revision instead)"
+    "notes": {
+     "type": "str",
+     "required": false,
+     "meaning": "what was wrong and what you changed, for the next one should this not hold"
+    },
+    "overflow": {
+     "type": "bool",
+     "required": false,
+     "meaning": "the host sets it when it cut the agent off"
+    },
+    "pieces": {
+     "type": "int",
+     "required": false,
+     "meaning": "the host counts the finished pieces on disk"
     }
    },
    "contracts": [
     "A.author",
     "F.files",
-    "C.frozen",
-    "flash.revision"
-   ]
-  },
-  "horus.reopen": {
-   "instruction": "Carry out horus.reopen as your procedure says. Reply value: what you produced.",
-   "reply": {},
-   "contracts": [
-    "reopen.readers"
+    "C.frozen"
    ]
   },
   "horus.defer": {
@@ -751,6 +767,16 @@
      "type": "abs_paths",
      "required": true,
      "meaning": "the absolute path of every file you wrote or changed; at least one"
+    },
+    "overflow": {
+     "type": "bool",
+     "required": false,
+     "meaning": "the host sets it when it cut the agent off"
+    },
+    "pieces": {
+     "type": "int",
+     "required": false,
+     "meaning": "the host counts the finished pieces on disk"
     }
    },
    "contracts": [
@@ -779,6 +805,16 @@
      "type": "nonempty_str",
      "required": true,
      "meaning": "who you are, as a name; a judge, runner or examiner of this work must be someone else"
+    },
+    "overflow": {
+     "type": "bool",
+     "required": false,
+     "meaning": "the host sets it when it cut the agent off"
+    },
+    "pieces": {
+     "type": "int",
+     "required": false,
+     "meaning": "the host counts the finished pieces on disk"
     }
    },
    "contracts": [
@@ -859,7 +895,7 @@
    "contracts": []
   },
   "examiner.independent": {
-   "instruction": "Examine the delivered artifact against the specification, independently of every producer. Reply `independent_witness`: the reference of the stored record of your examination, and `actor`.",
+   "instruction": "Examine the delivered artifact against the specification, independently of every producer. Reply `independent_witness`: the reference of the stored record of your examination, and `actor`. Where steps are not satisfied, reply `unsatisfied` instead: [{name, epoch, why}].",
    "reply": {
     "independent_witness": {
      "type": "ref",
@@ -870,6 +906,11 @@
      "type": "nonempty_str",
      "required": true,
      "meaning": "who you are, as a name; a judge, runner or examiner of this work must be someone else"
+    },
+    "unsatisfied": {
+     "type": "list",
+     "required": false,
+     "meaning": "[{name, epoch, why}]: each step not satisfied, the epoch at fault if you can tell, and what was seen"
     }
    },
    "contracts": [
@@ -955,7 +996,18 @@
   },
   "megistus.lower_plan": {
    "instruction": "Write the plan for this entry from its specification slice. Reply `value`: the plan.",
-   "reply": {},
+   "reply": {
+    "overflow": {
+     "type": "bool",
+     "required": false,
+     "meaning": "the host sets it when it cut the agent off"
+    },
+    "pieces": {
+     "type": "int",
+     "required": false,
+     "meaning": "the host counts the finished pieces on disk"
+    }
+   },
    "contracts": []
   },
   "megistus.lower_code": {
@@ -970,6 +1022,16 @@
      "type": "nonempty_str",
      "required": true,
      "meaning": "who you are, as a name; a judge, runner or examiner of this work must be someone else"
+    },
+    "overflow": {
+     "type": "bool",
+     "required": false,
+     "meaning": "the host sets it when it cut the agent off"
+    },
+    "pieces": {
+     "type": "int",
+     "required": false,
+     "meaning": "the host counts the finished pieces on disk"
     }
    },
    "contracts": [
@@ -987,78 +1049,6 @@
    "instruction": "State the root claim. Reply value.",
    "reply": {},
    "contracts": []
-  },
-  "megistus.repair_premise": {
-   "instruction": "State the bounded repair the fault calls for. Reply value.",
-   "reply": {},
-   "contracts": []
-  },
-  "megistus.reader": {
-   "instruction": "State the reader claim for the child. Reply value.",
-   "reply": {},
-   "contracts": []
-  },
-  "megistus.join": {
-   "instruction": "State the join claim for the child. Reply value.",
-   "reply": {},
-   "contracts": []
-  },
-  "reader.execute": {
-   "instruction": "Reply `value` as the frame asks. Reply `reader`: the reader you observed and `receipt`: the stored receipt of the actual read.",
-   "reply": {
-    "reader": {
-     "type": "nonempty_str",
-     "required": true,
-     "meaning": "the reader observed; it must be the reader of this step's scope"
-    },
-    "receipt": {
-     "type": "nonempty_str",
-     "required": true,
-     "meaning": "the stored receipt of the read"
-    }
-   },
-   "contracts": [
-    "reader.observed"
-   ]
-  },
-  "ada.rejoin": {
-   "instruction": "Return to the suspended caller. Reply caller_ticket and healing_run.",
-   "reply": {
-    "caller_ticket": {
-     "type": "nonempty_str",
-     "required": true,
-     "meaning": "the ticket of the suspended caller"
-    },
-    "healing_run": {
-     "type": "nonempty_str",
-     "required": true,
-     "meaning": "the run of this healing frame"
-    }
-   },
-   "contracts": [
-    "rejoin.caller"
-   ]
-  },
-  "megistus.gate_repair": {
-   "instruction": "Fix only what the failed judgments name, using the notes and the specification slice. Change no frozen test. Do not judge your own work. Reply `value` (what you produced), `changed` (the files), `files` (every file you changed, possibly none), `actor` (your name, not the judge's).",
-   "reply": {
-    "files": {
-     "type": "abs_paths",
-     "required": true,
-     "meaning": "the absolute path of every file you wrote or changed; at least one"
-    },
-    "actor": {
-     "type": "nonempty_str",
-     "required": true,
-     "meaning": "who you are, as a name; a judge, runner or examiner of this work must be someone else"
-    }
-   },
-   "contracts": [
-    "A.author",
-    "repair.independent",
-    "F.files",
-    "C.frozen"
-   ]
   },
   "ada.checkpoint": {
    "instruction": "Horus offers a position to select only after every address it requires has settled. The frame's `prerequisites` field shows, for each of those addresses, its status, the record that settled it and its result. At a select phase reply decision \"dispatch\", `imminent` (what the step will hand on) and `epochal` (the job it belongs to). At a review phase reply decision \"accept\", \"repeat\" (with `counterexample`), \"heal\" (with `owner`), or a branch name (with `new_premise`).",

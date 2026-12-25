@@ -5,7 +5,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "skills/legis/scripts"))
-from legis import compile_rail
+from legis import BOOK, compile_rail
 
 
 class TestLegis(unittest.TestCase):
@@ -21,24 +21,7 @@ class TestLegis(unittest.TestCase):
         join = next(n for n in compile_rail(self.m)["nodes"] if n["scope"] == "GRAPH")
         self.assertEqual(join["requires"], ["Wiring/ROOT/01"])
 
-    def test_rejoin(self):
-        rail = compile_rail(self.m)
-        node = next(n for n in rail["nodes"] if n["scope"] == "card:reader" and n.get("gate") == "plan")
-        caller = dict(identity=rail["identity"], operator=node["operator"],
-                      address=node["address"], ticket="t1", attempt=7)
-        self.m["healing"] = dict(run="repair-1", caller=caller, owner="producer",
-                                 readers=["first", "second"], original_revision="v1")
-        nodes = compile_rail(self.m)["nodes"]
-        self.assertEqual(len(nodes), 25)
-        self.assertEqual(nodes[-1]["resume"]["address"], node["address"])
-        self.assertEqual(nodes[-1]["resume"]["attempt"], 8)
-        self.assertNotIn("ticket", nodes[-1]["resume"])
-        self.assertEqual(nodes[-1]["resume"]["consumed_ticket"], "t1")
-        caller["operator"] = "horus.deliver"
-        with self.assertRaises(ValueError):
-            compile_rail(self.m)
-
-    def test_every_build_and_repair_runs_the_suite(self):
+    def test_every_build_runs_the_suite(self):
         rail = compile_rail(self.m)
         ops = {}
         for n in rail["nodes"]:
@@ -48,13 +31,6 @@ class TestLegis(unittest.TestCase):
         self.assertLess(build.index("horus.run_suite"), build.index("horus.epoch_join"))
         root = ops["ROOT"]
         self.assertLess(root.index("horus.run_suite"), root.index("examiner.independent"))
-        node = next(n for n in rail["nodes"] if n["scope"] == "card:reader" and n.get("gate"))
-        caller = dict(identity=rail["identity"], operator=node["operator"],
-                      address=node["address"], ticket="t1", attempt=1)
-        self.m["healing"] = dict(run="repair-1", caller=caller, owner="producer",
-                                 readers=["reader"], original_revision="v1")
-        repair = [n["operator"] for n in compile_rail(self.m)["nodes"] if n["scope"] == "owner:producer"]
-        self.assertEqual(repair[repair.index("horus.flash") + 1], "horus.run_suite")
 
     def test_each_card_builds_after_its_own_tests_only(self):
         rail = compile_rail(self.m)
@@ -105,14 +81,12 @@ class TestLegis(unittest.TestCase):
                              ["horus.swarm_dispatch", "hecate.enumerate", "horus.born"])
             self.assertEqual([n["operator"] for n in testgen][3:], ["megistus.testgen", "horus.born"])
             self.assertEqual(build[0]["requires"], [testgen[-1]["address"]])
-        node = next(n for n in rail["nodes"] if n["scope"] == "card:reader" and n.get("gate"))
-        caller = dict(identity=rail["identity"], operator=node["operator"],
-                      address=node["address"], ticket="t1", attempt=1)
-        self.m["healing"] = dict(run="repair-1", caller=caller, owner="producer",
-                                 readers=["reader"], original_revision="v1")
-        healing = [n["operator"] for n in compile_rail(self.m)["nodes"]]
-        self.assertFalse([o for o in healing if o.startswith(("hecate", "jacquard"))])
-        self.assertEqual(healing[healing.index("ariadne.audit") + 1], "megistus.repair_premise")
+
+    def test_healing_has_two_stages_and_their_steps_exist(self):
+        healing = json.loads(BOOK.read_text())["Healing"]
+        self.assertEqual(healing["swarm"], "horus.flash")
+        self.assertEqual(healing["flash"], "ariadne.audit horus.flash")
+        self.assertTrue(set(healing["flash"].split()) <= set(json.loads(BOOK.read_text())["operators"]))
 
     def test_every_job_ends_with_settle_and_delivery_follows_it(self):
         rail = compile_rail(self.m)

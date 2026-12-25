@@ -83,10 +83,10 @@ def field(record, name):
     return record[name]['value']
 
 
-def red_after_heal(error='AssertionError: 1 != 2', **more):
+def red_after_heal(error='AssertionError: 1 != 2', state=None, **more):
     r = row('red', error=error)
     good = row('green', test='T.test_y')
-    return dict(report=report(r, good, heals=[stuck(r)]), **more)
+    return dict(report=report(r, good), state=dict(state or session(), survivors=[stuck(r)]), **more)
 
 
 class NotCalled(unittest.TestCase):
@@ -95,7 +95,7 @@ class NotCalled(unittest.TestCase):
         self.assertIsNone(run(calls, state=session(complete=True), report=report(row('green'))))
         self.assertEqual(calls.packets, [])
 
-    def test_an_ordinary_red_goes_to_spot_heal_not_to_her(self):
+    def test_an_ordinary_red_goes_to_a_healer_not_to_her(self):
         self.assertIsNone(run(Calls(), report=report(row('red'))))
 
     def test_a_live_run_makes_no_record(self):
@@ -184,8 +184,7 @@ class Classes(unittest.TestCase):
             spec.write_text('R7 The index lists messages newest first.')
             answer = dict(value='Spec Hole (Undisclosed)', rival='Never-Built', witnesses=['W1'])
             good = run(Calls(**{'class': dict(answer, spec_quote='lists messages newest first')}),
-                       spec=[str(spec)], state=session(held=dict(reason='x', reconcile=False)),
-                      **red_after_heal())
+                       spec=[str(spec)], **red_after_heal(state=session(held=dict(reason='x', reconcile=False))))
             bad = run(Calls(**{'class': dict(answer, spec_quote='sorted by sender name')}),
                       spec=[str(spec)], **red_after_heal())
         self.assertEqual(field(good, 'Class'), 'Spec Hole (Undisclosed)')
@@ -243,7 +242,7 @@ class CentralReport(unittest.TestCase):
             answer = dict(value='Never-Built', rival='Regression', witnesses=['W1'],
                           contract_can_carry_it=False, spec_quote='renewed before it is sent')
             record = run(Calls(**{'class': answer}), spec=[str(spec)],
-                         state=session(held=dict(reason='x', reconcile=False)), **red_after_heal())
+                         **red_after_heal(state=session(held=dict(reason='x', reconcile=False))))
         self.assertEqual(field(record, 'Class'), 'Spec Hole (Undisclosed)')
 
     def test_a_never_built_that_code_confirms_opens_the_repair(self):
@@ -269,7 +268,7 @@ class CentralReport(unittest.TestCase):
     def test_a_never_built_that_code_cannot_see_stays_locked(self):
         answer = dict(value='Never-Built', rival='Regression', witnesses=['W1'])
         record = run(Calls(**{'class': answer}),
-                     state=session(held=dict(reason='x', reconcile=False)), **red_after_heal())
+                     **red_after_heal(state=session(held=dict(reason='x', reconcile=False))))
         self.assertEqual((field(record, 'Class'), record['repair_allowed'], record['recipient'],
                           record['next_action']),
                          ('Never-Built', False, 'owner', 'owner decides'))

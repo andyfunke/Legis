@@ -500,8 +500,7 @@ def audit(o, ask=None, hashing=None):
     found = events(state, report, o.get('gate_notes') or {})
     active, held = state.get('active', {}), state.get('deferred', {})
     edited = [e for e in found if e['kind'] in ('gate edited', 'test edited')]
-    stuck = {(h.get('feature'), h.get('test')) for h in (report or {}).get('heals', [])
-             if h.get('status') != 'healed'}
+    stuck = {(h.get('feature'), h.get('test')) for h in state.get('survivors') or []}
     exhausted = [e for e in found if e.get('row') and (e['row']['feature'], e['row']['test']) in stuck]
     live = [t for t, r in active.items() if liveness(t, r, o) == 'live']
     reasons = []
@@ -510,7 +509,7 @@ def audit(o, ask=None, hashing=None):
     if held or idle or silent or (active and not live):
         reasons.append('stall')
     if exhausted:
-        reasons.append('red left after spot heal')
+        reasons.append('red left after healing')
     if edited:
         reasons.append('voided or edited gate or test')
     if o.get('asked'):
@@ -1108,8 +1107,8 @@ def main(argv=None):
     o = options(args)
 
     def ask(packet):
-        import spot_heal
-        code, out, err = spot_heal.command(args.ask, Path(args.out).resolve().parent,
+        import locate
+        code, out, err = locate.command(args.ask, Path(args.out).resolve().parent,
                                            stdin=json.dumps(packet, default=str), timeout=600)
         try:
             return json.loads(out[out.index('{'):out.rindex('}') + 1])

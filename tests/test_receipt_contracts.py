@@ -12,14 +12,14 @@ GATES = ('megistus.plan', 'megistus.code', 'megistus.wire_gate',
 
 
 def named(entry):
-    for part in (entry, entry.get('report', {}), entry.get('healing', {})):
+    for part in (entry, entry.get('report', {}), entry.get('ruling', {})):
         yield from part.get('contracts', ())
         yield from part.get('blank_contracts', ())
 
 
 class ReceiptContracts(unittest.TestCase):
     def test_every_position_has_an_entry(self):
-        self.assertEqual(set(FILE['positions']), set(BOOK['operators']) | {'megistus.gate_repair'})
+        self.assertEqual(set(FILE['positions']), set(BOOK['operators']))
         for name, entry in FILE['positions'].items():
             self.assertTrue(entry['instruction'].strip(), name)
 

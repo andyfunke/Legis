@@ -1,41 +1,19 @@
 """When a ruling is missing or turns out wrong: what code alone can still do.
 
-A stall gets three tries in all. A try is a second ask of a fresh worker, or one rerun of a
-repair or edit. Nothing here asks a model, and nothing here marks a step passed."""
+A step is rerun once for each cause named, so the reruns end by themselves. Nothing here asks a
+model, and nothing here marks a step passed."""
 import ast
 import sys
-import threading
 import unittest
 from pathlib import Path
 
-TRIES = 3
 CHECKS = ('horus.run_suite',)                 # steps whose verdict is a test run, not an opinion
 BUILTIN = set(dir(unittest.TestCase)) | {'append', 'items', 'keys', 'values', 'get', 'split',
                                           'join', 'lower', 'upper', 'strip'}
 
 
 def new():
-    return dict(tries=0, refuted=[], ruled=None, aside=None)
-
-
-def bounded(call, seconds):
-    """The same asker, but a worker that says nothing for this long counts as failed."""
-    def ask(packet):
-        box, done = {}, threading.Event()
-
-        def run():
-            try:
-                box['reply'] = call(packet)
-            except BaseException as error:
-                box['error'] = error
-            done.set()
-        threading.Thread(target=run, daemon=True).start()
-        if not done.wait(seconds):
-            raise TimeoutError(f'no answer within {seconds} seconds')
-        if 'error' in box:
-            raise box['error']
-        return box['reply']
-    return ask
+    return dict(refuted=[], ruled=None, aside=None)
 
 
 # Loom ----------------------------------------------------------------------------------------

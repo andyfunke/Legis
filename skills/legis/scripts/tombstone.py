@@ -30,7 +30,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import keys                                                           # noqa: E402
 import run_suite                                                      # noqa: E402
-import spot_heal                                                      # noqa: E402
+import locate                                                      # noqa: E402
 
 SKIP = shutil.ignore_patterns('__pycache__', 'node_modules')
 TIMEOUT = 120
@@ -111,7 +111,7 @@ def nodes(source, tests='tests'):
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
         overlay([source], work/'src')
-        read = spot_heal.Source(work, [tests])
+        read = locate.Source(work, [tests])
         return {key: read.node(key)[1]['fingerprint'] for key in read.all()}
 
 
@@ -123,7 +123,7 @@ def reached(source, tests, test, workspace=None):
             shutil.copytree(workspace, work, ignore=SKIP)
         overlay([source], work/'src')
         shutil.copytree(tests, work/'tests', ignore=SKIP, dirs_exist_ok=True)
-        read = spot_heal.Source(work, ['tests'])
+        read = locate.Source(work, ['tests'])
         if any((work/'tests').rglob('*.test.ts')):
             (work/'package.json').write_text('{"type": "module"}')
             pattern = '^' + re.escape(test).replace('\\ ', ' ') + '$'
@@ -131,13 +131,13 @@ def reached(source, tests, test, workspace=None):
                              for p in sorted((work/'tests').rglob('*.test.ts')))
             command = ('node --experimental-strip-types --no-warnings --test '
                        f'"--test-name-pattern={pattern}" {files}')
-            return spot_heal.touched(read, command, work)
+            return locate.touched(read, command, work)
         shim, out = Path(temp)/'shim', Path(temp)/'touched.json'
         shim.mkdir()
-        (shim/'sitecustomize.py').write_text(spot_heal.TRACER)
+        (shim/'sitecustomize.py').write_text(locate.TRACER)
         path = os.pathsep.join([str(shim), str(work/'src'), str(work/'tests'),
                                 os.environ.get('PYTHONPATH', '')])
-        spot_heal.command(f'"{sys.executable}" -B -m unittest {test}', work, timeout=TIMEOUT,
+        locate.command(f'"{sys.executable}" -B -m unittest {test}', work, timeout=TIMEOUT,
                           env=dict(SPOT_ROOT=str(work), SPOT_TOUCHED=str(out), PYTHONPATH=path,
                                    PYTHONDONTWRITEBYTECODE='1'))
         found = json.loads(out.read_text()) if out.exists() else []
@@ -151,15 +151,15 @@ def transplant(faulty, target, moves):
     with tempfile.TemporaryDirectory() as temp:
         was = Path(temp)/'was'
         overlay([faulty], was/'src')
-        before = spot_heal.Source(was, ['tests'])
+        before = locate.Source(was, ['tests'])
         root = Path(target).parent                        # target is <root>/src
         for old, new in moves.items():
-            now = spot_heal.Source(root, ['tests'])
+            now = locate.Source(root, ['tests'])
             short, name = old.split('::')[1].split('.')[-1], new.split('::')[1].split('.')[-1]
             patch = before.text(old)
             if short != name:
                 patch = re.sub(rf'\bdef {re.escape(short)}\b', f'def {name}', patch, count=1)
-            applied, reason = spot_heal.apply(now, new, patch)
+            applied, reason = locate.apply(now, new, patch)
             if reason:
                 return reason
             (root/new.split('::')[0]).write_bytes(applied[0].encode())
@@ -328,17 +328,12 @@ class Book:
             recipient=dict(test=test, nodes=[]), modules=list(feature['modules']),
             faulty=faulty, fixed=None, tests=checks, workspace=frozen_space,
             wrong_effect=error, expected_effect=f'{test} passes', neighbour=neighbour,
-            correction=None, links=[linked] if linked else [], rivals=[], observer=script,
+            correction=None, links=[linked] if linked else [], observer=script,
             exposure=None, controls={}, full_run=None, rebinding=None, retirement=None,
             missing=[] if neighbour else ['no lawful neighbor was green at birth'],
             recurrences=0, last=None)
         self.write(case, 'born')
         return ident, None
-
-    def note(self, ident, **change):
-        case = self.cases()[ident]
-        case.update(change)
-        self.write(case, 'noted')
 
     def withdraw(self, ident, why):
         """Only a pending case: its check was shown to contradict the specification."""

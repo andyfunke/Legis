@@ -87,36 +87,8 @@ def compile_rail(manifest):
         if "follows" in track:
             follows[name] = track["follows"]
 
-    result = dict(identity=identity, population=source, nodes=nodes,
-                  branches=book["branches"], program="Execution", after=jobs, follows=follows)
-    if "healing" not in manifest:
-        return result
-    child = manifest["healing"]
-    caller = child["caller"]
-    run = identifier(child["run"])
-    if run == identity["execution"] or child["owner"] not in cards:
-        raise ValueError("invalid child or owner")
-    identifier(child["original_revision"])
-    identifier(caller["ticket"])
-    if type(caller["attempt"]) is not int or caller["attempt"] < 1:
-        raise ValueError("invalid attempt")
-    index = {n["address"]: n for n in nodes}
-    parent = index.get(caller["address"])
-    if not parent or caller["identity"] != identity or caller["operator"] != parent["operator"]:
-        raise ValueError("caller outside current execution")
-    readers = population(child["readers"])
-    nodes = []
-    chain = []
-    for label, program in book["Healing"]["lanes"]:
-        scopes = {"OWNER": ["owner:" + child["owner"]],
-                  "EACH_READER": ["reader:" + r for r in readers]}.get(label, [label])
-        for scope in scopes:
-            chain = [lane(run, scope, program, chain)]
-    nodes[-1]["resume"] = dict(caller, attempt=caller["attempt"] + 1,
-                                consumed_ticket=caller["ticket"])
-    del nodes[-1]["resume"]["ticket"]
-    return dict(program="Healing", identity=identity, call=child, nodes=nodes,
-                branches=book["branches"])
+    return dict(identity=identity, population=source, nodes=nodes,
+                branches=book["branches"], program="Execution", after=jobs, follows=follows)
 
 
 if __name__ == "__main__":

@@ -3,9 +3,9 @@
 
 No model, no process, no made-up feature. Nothing here runs a test.
 
-suite(tree, scope, source, limit, size, pieces)   capped tree -> numbered sentences, cases, cuts
-words(suite)                                      {number: {born_red, born_green, why}}
-code(suite, files)                                {test: {sentence, born_red, born_green, why, sha}}
+suite(tree, scope, source, pieces)   case tree -> numbered sentences, cases, cuts
+words(suite)                         {number: {born_red, born_green, why}}
+code(suite, files)                   {test: {sentence, born_red, born_green, why, sha}}
 
 born_red    the test should fail while nothing is built.
 born_green  the test would pass while nothing is built: a corpse.
@@ -52,49 +52,16 @@ def sha(text):
 
 # ---- the English suite -------------------------------------------------------------------------
 
-def bounded(tree, limit, size):
-    """Cap a case tree, depth first. A branch that loses anything is marked cut."""
-    def node(item):
-        if not isinstance(item, dict) or not isinstance(item.get('title'), str) or not item['title']:
-            raise ValueError('case tree node without a title')
-        children = item.get('children', [])
-        if not isinstance(children, list):
-            raise ValueError('case tree children are not a list')
-        return children
-
-    def encoded(value):
-        return len(json.dumps(value, sort_keys=True).encode())
-
-    node(tree)
+def checked(tree):
+    """The case tree with its known fields only. No size is set for it: the slice decides that."""
+    if not isinstance(tree, dict) or not isinstance(tree.get('title'), str) or not tree['title']:
+        raise ValueError('case tree node without a title')
     kept = {k: tree[k] for k in KEPT if k in tree}
-    leaves, truncated = 0, False
-
-    def fill(source, target):
-        nonlocal leaves, truncated
-        children = node(source)
-        if 'children' not in source:
-            return
-        target['children'] = []
-        for child in children:
-            node(child)
-            copy_ = {k: child[k] for k in KEPT if k in child}
-            leaf = 'children' not in child and not child.get('cut')
-            target['children'].append(copy_)
-            # Leave room for the cut marks on every open branch.
-            if (leaf and leaves >= limit) or encoded(kept) > size - 200:
-                target['children'].pop()
-                target['cut'] = truncated = True
-                return
-            leaves += leaf
-            if 'children' in child:
-                fill(child, copy_)
-
-    fill(tree, kept)
-    if 'children' not in tree and not tree.get('cut'):
-        leaves = 1
-    if not leaves or encoded(kept) > size:
-        raise ValueError('no case fits the cap')
-    return dict(tree=kept, leaves=leaves, truncated=truncated)
+    if 'children' in tree:
+        if not isinstance(tree['children'], list):
+            raise ValueError('case tree children are not a list')
+        kept['children'] = [checked(child) for child in tree['children']]
+    return kept
 
 
 def leaves(tree, path='root'):
@@ -113,12 +80,14 @@ def cuts(tree, path='root'):
         yield from cuts(child, f'{path}/{i}')
 
 
-def suite(tree, scope, source, limit=40, size=24_000, pieces=()):
+def suite(tree, scope, source, pieces=()):
     """The numbered sentences of one scope. `source` names the exact tree they came from; `pieces`
     are the names of the specification pieces this scope was handed (R05, a row's name)."""
-    found = bounded(tree, limit, size)
+    tree = checked(tree)
+    if not any(True for _ in leaves(tree)):
+        raise ValueError('no sentence in the suite')
     sentences = {}
-    for i, (path, leaf) in enumerate(leaves(found['tree']), 1):
+    for i, (path, leaf) in enumerate(leaves(tree), 1):
         number = f'P{i:02}'
         case = sha(json.dumps([scope, source, path]))
         values = leaf.get('values', [])
@@ -127,8 +96,7 @@ def suite(tree, scope, source, limit=40, size=24_000, pieces=()):
     cases = {s['case']: [scope, s['path'], json.dumps(s.get('spec', ''), sort_keys=True), s['title']]
              for s in sentences.values()}
     return dict(scope=scope, source=source, sentences=sentences, cases=cases,
-                cuts=list(cuts(found['tree'])), pieces=list(pieces), tree=found['tree'],
-                leaves=found['leaves'], truncated=found['truncated'])
+                cuts=list(cuts(tree)), pieces=list(pieces), tree=tree)
 
 
 def second(tree, reply, turned):

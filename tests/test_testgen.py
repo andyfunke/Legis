@@ -43,9 +43,9 @@ class English(unittest.TestCase):
         self.assertEqual(len(found['cases']), 2, 'equal sentences stay two cases')
         self.assertEqual(found['cuts'], ['root/1/1'])
 
-    def test_the_cap_marks_what_it_drops(self):
-        found = testgen.suite(dict(title='x', children=[FEE]*5), 'ROOT', 'abc', limit=3)
-        self.assertEqual((len(found['sentences']), found['truncated']), (3, True))
+    def test_a_long_suite_is_kept_whole_and_an_empty_one_refused(self):
+        found = testgen.suite(dict(title='x', children=[FEE]*250), 'ROOT', 'abc')
+        self.assertEqual(len(found['sentences']), 250)
         with self.assertRaises(ValueError):
             testgen.suite(dict(title='x', children=[]), 'ROOT', 'abc')
 

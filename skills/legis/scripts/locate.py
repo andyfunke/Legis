@@ -1,38 +1,20 @@
-"""Spot heal: find the failing function, try several small patches to it, keep one that passes.
+"""Read source files and place a failure: which function, in which file. Python and TypeScript.
 
-Plain code except one `propose` call per round (and one `pick` when code cannot name the node).
-Python and TypeScript. The patch replaces one function or method; tests are never written.
-One writable field per repair, stop on repetition, defer on exhaustion, keep every attempt, and
-locate with parser or compiler diagnostics.
-
-usage: spot_heal.py ROOT --failing CMD --suite CMD --tests PATH... --propose CMD
-                    [--readers CMD] [--pick CMD] [--node FILE::NAME] [--cap 3] [--record FILE]
-                    [--before CMD]
-CMD is a shell command run in a copy of ROOT; exit 0 means pass. --propose reads a JSON packet
-on stdin and prints {"patches": ["<whole replacement function>", ...]}. --pick reads
-{"candidates": [...], "failure": "..."} and prints {"node": "file::name"}.
---before runs in ROOT once, before the first patch; if it fails nothing is patched. A repair run by
-hand passes `tombstone.py born ...` there, so the fault is frozen while it still exists.
-Exit 0 healed, 2 set aside at the cap or on repetition, 3 no node could be named.
+Plain code, no model. A traceback, stack or compiler message names the line; where it names none,
+the failing test is run once more and the functions it entered are kept in order (Python by
+tracing, TypeScript by V8 coverage, which keeps no order).
 """
-import argparse
 import ast
 import copy
-import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
-import sys
 import tempfile
 import textwrap
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-import inject                                                         # noqa: E402
-SKIP = shutil.ignore_patterns('node_modules', '.git', '__pycache__')
 
 TRACER = '''
 import atexit, json, os, sys, threading
@@ -235,25 +217,7 @@ def touched(source, failing, work):
     return [k for k in dict.fromkeys(found) if k]
 
 
-def locate(source, output, failing, work, pick):
-    for rel, line in frames(source, output, work):
-        key = source.at(rel, line)
-        if key:
-            return key, 'trace'
-    candidates = touched(source, failing, work)
-    if len(candidates) == 1:
-        return candidates[0], 'only node touched'
-    if candidates and pick:
-        code, out, err = command(pick, work, stdin=json.dumps(dict(
-            candidates=[dict(node=c, source=source.text(c)) for c in candidates],
-            failure=output[-2000:])))
-        chosen = json.loads(out)['node'] if code == 0 else None
-        if chosen in candidates:
-            return chosen, 'picked'
-    return None, candidates
-
-
-# ---------------------------------------------------------------- patching
+# ---------------------------------------------------------------- one function for another
 
 def apply(source, key, patch):
     """(new file text, fingerprint) or a reason the patch is not one function of that name."""
@@ -285,142 +249,3 @@ def apply(source, key, patch):
         return None, f'must be exactly the one function {short}'
     return (text[:node['start']] + patch.strip() + text[node['end']:], single['fingerprint']), None
 
-
-def snapshot(root, tests):
-    seen = {}
-    for test in tests:
-        path = Path(root)/test
-        for f in ([path] if path.is_file() else sorted(path.rglob('*'))):
-            if f.is_file() and '__pycache__' not in f.parts:
-                seen[f.relative_to(root).as_posix()] = hashlib.sha256(f.read_bytes()).hexdigest()
-    return seen
-
-
-def trial(root, rel, text, checks, tests):
-    """Run the checks on a throwaway copy. Returns the reason it failed, or None."""
-    with tempfile.TemporaryDirectory() as temp:
-        work = Path(temp)/'work'
-        shutil.copytree(root, work, ignore=SKIP, symlinks=True)
-        link_modules(root, work)
-        (work/rel).write_bytes(text.encode())
-        frozen = snapshot(work, tests)
-        for label, check in checks:
-            code, out, err = command(check, work)
-            if code:
-                return f'{label} failed: ' + (out + err)[-800:]
-            if snapshot(work, tests) != frozen:
-                return f'{label} changed a frozen test'
-    return None
-
-
-def link_modules(root, work):
-    modules = Path(root)/'node_modules'
-    if modules.exists():
-        (Path(work)/'node_modules').symlink_to(modules.resolve())
-
-
-def packet(source, key, output, failed, test=None):
-    rel, node = source.node(key)
-    short = node['name'].split('.')[-1]
-    callees = [k for k in source.all() if k != key and k.split('::')[1].split('.')[-1] in node['calls']]
-    readers = [k for k in source.all() if k != key and short in source.node(k)[1]['calls']]
-    return dict(**({'test': test} if test else {}), language='python' if rel.endswith('.py') else 'typescript', node=key,
-                source=source.text(key), failure=output[-2000:],
-                callees={k: source.text(k) for k in callees},
-                readers={k: source.text(k) for k in readers},
-                failed=failed,
-                want='Several different small patches. Each is the whole replacement for this one '
-                     'function, nothing else.')
-
-
-def heal(root, failing, suite, tests, propose, readers=None, pick=None, node=None, cap=3,
-         test=None, before=None):
-    root = Path(root).resolve()
-    record = dict(rounds=[], status=None, node=None)
-    source = Source(root, tests)
-    with tempfile.TemporaryDirectory() as temp:
-        work = Path(temp)/'work'
-        shutil.copytree(root, work, ignore=SKIP, symlinks=True)
-        link_modules(root, work)
-        code, out, err = command(failing, work)
-        if code == 0:
-            return dict(record, status='not_failing')
-        output = out + err
-        key, how = (node, 'given') if node else locate(source, output, failing, work, pick)
-        output = output.replace(str(work), '.')
-    if not key:
-        return dict(record, status='no_node', candidates=how, failure=output[-2000:])
-    record.update(node=key, located_by=how)
-    if before:
-        code, out, err = command(before, root)
-        if code:
-            return dict(record, status='set_aside',
-                        why='not patched, the step before patching failed: ' + (out + err)[-400:])
-    rel, found = source.node(key)
-    seen = {found['fingerprint']} - {None}
-    checks = [('failing test', failing), ('suite', suite)] + (
-        [('reader suite', readers)] if readers else [])
-    failed = []
-    for number in range(1, cap + 1):
-        request = packet(source, key, output, failed, test)
-        code, out, err = command(propose, root, stdin=json.dumps(request), timeout=600)
-        try:
-            patches = json.loads(out)['patches'] if code == 0 else None
-            assert isinstance(patches, list) and all(isinstance(p, str) for p in patches)
-        except (ValueError, KeyError, TypeError, AssertionError):
-            record['rounds'].append(dict(round=number, error=(out + err)[-400:]))
-            continue
-        attempts, fresh = [], 0
-        record['rounds'].append(dict(round=number, request_chars=len(json.dumps(request)),
-                                     attempts=attempts))
-        for patch in patches:
-            applied, reason = apply(source, key, patch)
-            if reason:
-                attempts.append(dict(patch=patch, disposition='refused', why=reason))
-                failed.append(dict(patch=patch, why=reason))
-                continue
-            text, mark = applied
-            if mark in seen:
-                attempts.append(dict(patch=patch, disposition='repeat'))
-                continue
-            seen.add(mark)
-            fresh += 1
-            why = trial(root, rel, text, checks, tests)
-            if why is None:
-                attempts.append(dict(patch=patch, disposition='accepted'))
-                try:
-                    inject.write_changed(root/rel, text.encode())
-                except inject.Stop as stop:
-                    return dict(record, status='set_aside', why='injector stopped: ' + stop.why)
-                return dict(record, status='healed')
-            attempts.append(dict(patch=patch, disposition='failed', why=why))
-            failed.append(dict(patch=patch, why=why))
-        if patches and not fresh and all(a['disposition'] == 'repeat' for a in attempts):
-            return dict(record, status='set_aside', why='only repeats: no changed premise')
-    return dict(record, status='set_aside', why=f'cap of {cap} rounds')
-
-
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('root')
-    for name in ('--failing', '--suite', '--propose'):
-        parser.add_argument(name, required=True)
-    parser.add_argument('--tests', nargs='+', required=True, help='frozen test paths under ROOT')
-    parser.add_argument('--readers')
-    parser.add_argument('--before')
-    parser.add_argument('--pick')
-    parser.add_argument('--node')
-    parser.add_argument('--cap', type=int, default=3)
-    parser.add_argument('--record')
-    args = vars(parser.parse_args(argv))
-    keep = args.pop('record')
-    result = heal(**args)
-    if keep:
-        Path(keep).write_text(json.dumps(result, indent=1))
-    print(json.dumps({k: result.get(k) for k in ('status', 'node', 'located_by', 'why')}))
-    return dict(healed=0, not_failing=0, set_aside=2, no_node=3)[result['status']]
-
-
-if __name__ == '__main__':
-    sys.exit(main())

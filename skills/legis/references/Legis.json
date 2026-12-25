@@ -62,12 +62,7 @@
     },
     "horus.flash": {
       "recipient": "horus",
-      "output": "changed_premise",
-      "script": "spot_heal.py"
-    },
-    "horus.reopen": {
-      "recipient": "horus",
-      "output": "resume_frame"
+      "output": "changed_premise"
     },
     "horus.defer": {
       "recipient": "horus",
@@ -160,26 +155,6 @@
     "megistus.root": {
       "recipient": "trismegistus",
       "output": "root_claim"
-    },
-    "megistus.repair_premise": {
-      "recipient": "trismegistus",
-      "output": "bounded_repair"
-    },
-    "megistus.reader": {
-      "recipient": "trismegistus",
-      "output": "reader_claim"
-    },
-    "megistus.join": {
-      "recipient": "trismegistus",
-      "output": "join_claim"
-    },
-    "reader.execute": {
-      "recipient": "bound reader",
-      "output": "actual_effect"
-    },
-    "ada.rejoin": {
-      "recipient": "lovelace",
-      "output": "saved_return"
     }
   },
   "Execution": {
@@ -304,35 +279,16 @@
     }
   },
   "Healing": {
-    "entry": "Ada saves exact failed execution ticket",
-    "return": "Ada rechecks saved execution position with new attempt",
-    "lanes": [
-      [
-        "CUT",
-        "horus.settle ariadne.audit"
-      ],
-      [
-        "OWNER",
-        "@repair horus.flash horus.run_suite horus.reopen"
-      ],
-      [
-        "EACH_READER",
-        "reader.execute @reader"
-      ],
-      [
-        "JOIN",
-        "horus.epoch_join @join ada.rejoin"
-      ]
-    ]
+    "entry": "Red tests, an examiner's finding or a failed last judgment, each placed at the epoch or handoff that owns it",
+    "swarm": "horus.flash",
+    "flash": "ariadne.audit horus.flash",
+    "return": "The caller runs again on the healed files"
   },
   "loops": {
     "plan": "megistus.lower_plan megistus.up megistus.down megistus.plan",
     "code": "megistus.lower_code megistus.up megistus.down megistus.code",
     "wire": "megistus.trace_wire megistus.up megistus.down megistus.wire_gate",
-    "root": "megistus.root megistus.up megistus.down megistus.gates",
-    "repair": "megistus.repair_premise megistus.up megistus.down megistus.gates",
-    "reader": "megistus.reader megistus.up megistus.down megistus.gates",
-    "join": "megistus.join megistus.up megistus.down megistus.gates"
+    "root": "megistus.root megistus.up megistus.down megistus.gates"
   },
   "branches": {
     "material_rivals": "janus.compare",
@@ -346,7 +302,9 @@
     "megistus.testgen": "Lower each English sentence you are given into one test, with the sentence's number in the test's name. Assert exactly what the sentence says is seen, with its values written out. Hand over no made-up answer and no second file. A test that would pass with nothing built is sent back to you once, with the reason. Write no code.",
     "hecate.enumerate": "Write this entry's test suite in plain English, from its specification slice only. One leaf is one test, written as one sentence with what is given, when what happens, and then what is seen. Write what is seen, not only what must not happen. No reduction, convergence, judgment or repeat. Write one bounded case list to a file and return its reference.",
     "megistus.up": "Trace actual consumption upward and challenge parent sufficiency",
-    "megistus.down": "Return the smallest bounded correction downward and revisit changed dependencies"
+    "megistus.down": "Return the smallest bounded correction downward and revisit changed dependencies",
+    "horus.flash": "Repair what makes the offenders fail. You hold the original slice, the frozen tests, what was built from it, and the offenders. Work in the folder you are given and run the tests there. Never change a test. One cause may stand behind several offenders. When earlier attempts are listed, do not repeat them.",
+    "ariadne.audit": "Name what broke first, the epoch or handoff that owns it and the function, from the slice, what was built from it, the offender and every earlier attempt. Say Evidence Defect if the test contradicts the slice, and Spec Hole if the slice does not settle it. Repair nothing."
   },
   "guards": {
     "megistus": [
@@ -356,19 +314,29 @@
       "G4",
       "G5",
       "G6"
-    ],
-    "return": [
-      "caller_ticket",
-      "healing_run",
-      "revision",
-      "consumed"
     ]
   },
   "handoff": {
-    "execution_fault": "suspend ticket → Healing.CUT",
+    "execution_fault": "offenders by owner → Healing.swarm, survivors → Healing.flash",
     "repeat": "counterexample + changed premise → restart enclosing macro",
-    "repair_failed": "save failed revision → Healing.CUT",
-    "rejoin": "consume exact child once → fresh attempt at original execution position",
-    "admission": "all positions accepted and all healing children returned → Nexus"
+    "rejoin": "each result is tried by Horus, kept or put back → the caller's lane from its first position",
+    "admission": "all positions accepted or named → Nexus",
+    "overflow": "finished pieces stay → the rest back in the queue for a fresh agent"
+  },
+  "swarm": {
+    "per_epoch": 0.8,
+    "spares": 2,
+    "seconds": {
+      "testgen": 385,
+      "featuregen": 242,
+      "wiring": 48,
+      "healing": 72
+    },
+    "effort": {
+      "testgen": "low",
+      "featuregen": "medium",
+      "wiring": "medium",
+      "healing": "medium"
+    }
   }
 }

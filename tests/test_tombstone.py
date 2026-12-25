@@ -14,7 +14,6 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parents[1]/'skills/legis/scripts'
 sys.path.insert(0, str(SCRIPTS))
 import report
-import spot_heal
 import tombstone
 import walk
 
@@ -32,25 +31,17 @@ class T(unittest.TestCase):
     def test_zero(self):
         self.assertEqual(add(0, 0), 0)
 '''
-PROPOSE = '''
-import json, sys
-p = json.load(sys.stdin)
-open(LOG, 'a').write(p['node'] + '\\n')
-print(json.dumps(dict(patches=['def add(a, b):\\n    return a + b'])))
-'''
-
 
 class Planted(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.dir = Path(temp.name)
-        self.out, self.log = self.dir/'out', self.dir/'calls'
+        self.out = self.dir/'out'
         self.home = self.out/'tombstones'
         self.write('a/src/toy/calc.py', BROKEN)
         self.write('a/tests/test_calc.py', TESTS)
         self.plan = dict(features=[self.feature('a', 'toy/calc.py')], edges=[])
-        (self.dir/'propose.py').write_text(f'LOG = {str(self.log)!r}\n' + PROPOSE)
 
     def write(self, path, text):
         path = self.dir/path
@@ -65,15 +56,16 @@ class Planted(unittest.TestCase):
                     modules=[module])
 
     def run_report(self, heal=True):
-        propose = f'"{sys.executable}" -B {self.dir/"propose.py"}' if heal else None
-        return report.report(self.plan, self.out, Namespace(
-            propose=propose, pick=None, correct=None, author='coder', jobs=4, cap=2))
+        """A full report; with heal, the source is mended after a red and the report runs again."""
+        run = lambda: report.report(self.plan, self.out, Namespace(author='coder', jobs=4))
+        found = run()
+        if heal and found['summary']['red']:
+            self.source(FIXED)
+            found = run()
+        return found
 
     def source(self, text):
         self.write('a/src/toy/calc.py', text)
-
-    def calls(self):
-        return self.log.read_text().splitlines() if self.log.exists() else []
 
     def book(self):
         return tombstone.Book(self.home)
@@ -90,29 +82,27 @@ class Planted(unittest.TestCase):
         return result, stone
 
     # 1
-    def test_a_fixed_defect_stays_fixed_and_costs_no_model_call(self):
+    def test_a_fixed_defect_stays_fixed(self):
         first, stone = self.armed()
         case = self.book().cases()[stone['case']]
         self.assertEqual((case['defect']['test'], case['neighbour']),
                          ('test_calc.T.test_add', 'test_calc.T.test_zero'))
         self.assertEqual(case['recipient']['nodes'], ['src/toy/calc.py::add'])
         self.assertIn('a - b', (self.home/'trees'/case['faulty']/'toy/calc.py').read_text())
-        self.assertEqual(len(self.calls()), 1)
         second = self.run_report()
         again = self.one(second)
         self.assertEqual([again[k] for k in ('exposed', 'forbidden_absent', 'effect_received')],
                          ['yes', 'yes', 'yes'])
         self.assertEqual(again['record'], stone['record'])            # nothing changed, no new line
-        self.assertEqual(len(self.calls()), 1)
         self.assertTrue(second['green'])
 
     def test_the_case_is_opened_before_the_patch_and_walks_to_the_spec(self):
         _, stone = self.armed()
         names = [x['transition'] for x in self.book().lines()]
-        self.assertEqual(names, ['born', 'armed'])
+        self.assertEqual(names, ['born', 'open', 'armed'])
         reached, breaks = walk.walk(self.home, stone['record'])
         self.assertEqual(breaks, [])
-        self.assertEqual([n['op'] for n in reached], ['case.armed', 'case.born', 'spec'])
+        self.assertEqual([n['op'] for n in reached], ['case.armed', 'case.open', 'case.born', 'spec'])
 
     # 2
     def test_the_same_defect_returning_reopens_the_case_and_its_readers(self):
@@ -135,7 +125,7 @@ class Planted(unittest.TestCase):
         self.assertEqual(self.one(healed)['state'], 'armed')
         self.assertEqual(self.one(healed)['recurrences'], 1)
         self.assertIn('born', [x['transition'] for x in self.book().lines()])
-        self.assertIn('armed', [x['transition'] for x in self.book().lines()][:2])   # history kept
+        self.assertIn('armed', [x['transition'] for x in self.book().lines()][:3])   # history kept
 
     def test_a_recurrence_is_seen_even_when_the_current_test_was_weakened(self):
         self.armed()
@@ -279,15 +269,13 @@ class Planted(unittest.TestCase):
         self.assertEqual(sorted(t['state'] for t in partial['tombstones']), ['pending', 'pending'],
                          'the full run is still red, so nothing arms')
         self.plan['features'] = [self.plan['features'][0]]             # the accepted job alone
-        done = self.run_report(heal=False)
+        self.run_report(heal=False)
         states = {c['owner']: c['state'] for c in self.book().cases().values()}
         self.assertEqual(states, dict(a='armed', b='pending'))         # the other is not cleared
         stale = [t for t in partial['tombstones'] if t['feature'] == 'a']
         self.assertEqual(self.book().obsolete(stale), stale)           # old success, obsolete view
         restarted = self.run_report()
         self.assertEqual({c['owner']: c['state'] for c in self.book().cases().values()}, states)
-        self.assertEqual(restarted['model_calls'], 0)                  # nothing is redone
-        self.assertEqual(self.calls(), [])
         shutil.rmtree(self.home)                                       # blanket clearing
         cleared = self.run_report()
         self.assertIn('lost', {c['kind'] for c in cleared['faults']})
@@ -317,7 +305,6 @@ class Planted(unittest.TestCase):
         result = self.run_report()
         self.assertEqual(len(result['tombstones']), 2)
         self.assertEqual({t['state'] for t in result['tombstones']}, {'armed'})
-        self.assertEqual(len(self.calls()), 1)
 
     def test_a_product_repository_holds_no_records(self):
         product = self.dir/'a'
@@ -339,22 +326,6 @@ class Planted(unittest.TestCase):
         result = self.run_report(heal=False)
         self.assertEqual(result['unguarded'], [dict(feature='a', test='test_calc.T.test_add')])
 
-    def test_a_repair_by_hand_freezes_the_fault_first(self):
-        work = self.dir/'work'
-        shutil.copytree(self.dir/'a', work)
-        python = f'PYTHONPATH="src:tests:$PYTHONPATH" "{sys.executable}" -B -m unittest test_calc'
-        found = spot_heal.heal(work, python, python, ['tests'],
-                               f'"{sys.executable}" -B {self.dir/"propose.py"}', before='false')
-        self.assertEqual(found['status'], 'set_aside')
-        self.assertIn('a - b', (work/'src/toy/calc.py').read_text())
-        plan = self.write('plan.json', json.dumps(self.plan))
-        before = (f'"{sys.executable}" -B "{SCRIPTS/"tombstone.py"}" born "{plan}" a '
-                  f'test_calc.T.test_add --home "{self.home}"')
-        found = spot_heal.heal(work, python, python, ['tests'],
-                               f'"{sys.executable}" -B {self.dir/"propose.py"}', before=before)
-        self.assertEqual(found['status'], 'healed', found)
-        self.assertEqual([c['state'] for c in self.book().cases().values()], ['pending'])
-
 
 @unittest.skipUnless(os.environ.get('TYPESCRIPT') and shutil.which('node'), 'needs node and TYPESCRIPT')
 class TypeScript(unittest.TestCase):
@@ -373,7 +344,7 @@ class TypeScript(unittest.TestCase):
             "test('zero', () => assert.equal(add(0, 0), 0));\n")
         plan = dict(features=[dict(name='a', tests=str(root/'tests'), source=[str(root/'src')],
                                    modules=['calc.ts'], keys=['spec/a'])], edges=[])
-        options = Namespace(propose=None, pick=None, correct=None, author='coder', jobs=2, cap=1)
+        options = Namespace(author='coder', jobs=2)
 
         def run(text):
             (root/'src/calc.ts').write_text(text)
