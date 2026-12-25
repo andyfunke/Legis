@@ -155,6 +155,50 @@
     "megistus.root": {
       "recipient": "trismegistus",
       "output": "root_claim"
+    },
+    "legis.holes": {
+      "recipient": "bound runner",
+      "output": "open_spots"
+    },
+    "hecate.sentences": {
+      "recipient": "triple-hecate",
+      "output": "sentences"
+    },
+    "megistus.rules": {
+      "recipient": "trismegistus",
+      "output": "half_rows"
+    },
+    "megistus.cases": {
+      "recipient": "trismegistus",
+      "output": "row_cases"
+    },
+    "legis.ask": {
+      "recipient": "bound runner",
+      "output": "row_questions"
+    },
+    "megistus.answers": {
+      "recipient": "trismegistus",
+      "output": "row_answers"
+    },
+    "legis.rows": {
+      "recipient": "bound runner",
+      "output": "frozen_rows"
+    },
+    "codegen.emit": {
+      "recipient": "bound runner",
+      "output": "engine_files"
+    },
+    "oracle.check": {
+      "recipient": "bound runner",
+      "output": "compiler_answer"
+    },
+    "oracle.choose": {
+      "recipient": "horus",
+      "output": "repair_pick"
+    },
+    "oracle.node": {
+      "recipient": "horus",
+      "output": "repair"
     }
   },
   "Execution": {
@@ -304,7 +348,10 @@
     "megistus.up": "Trace actual consumption upward and challenge parent sufficiency",
     "megistus.down": "Return the smallest bounded correction downward and revisit changed dependencies",
     "horus.flash": "Repair what makes the offenders fail. You hold the original slice, the frozen tests, what was built from it, and the offenders. Work in the folder you are given and run the tests there. Never change a test. One cause may stand behind several offenders. When earlier attempts are listed, do not repeat them.",
-    "ariadne.audit": "Name what broke first, the epoch or handoff that owns it and the function, from the slice, what was built from it, the offender and every earlier attempt. Say Evidence Defect if the test contradicts the slice, and Spec Hole if the slice does not settle it. Repair nothing."
+    "ariadne.audit": "Name what broke first, the epoch or handoff that owns it and the function, from the slice, what was built from it, the offender and every earlier attempt. Say Evidence Defect if the test contradicts the slice, and Spec Hole if the slice does not settle it. Repair nothing.",
+    "codegen.emit": "An engine has written this feature's files from its rows. They are listed in `filled`: read them, change none. What it left open is in `spots`. Write each open spot in the one file that spot names, and nothing else. Where a spot asks `pick`, reply under `picks` the name of its operation with one of its `choices`; reply null if none is right, and write that spot in its file.",
+    "oracle.choose": "Several repairs fit what the compiler says. Reply `pick` with the name of the one that does what the slice says. If none does, reply no pick and write the repair in your copy. Change no test and no file listed in `filled`.",
+    "oracle.node": "No listed repair fits what the compiler says. Repair the feature in your copy so that it does what the slice says. Change no test and no file listed in `filled`."
   },
   "guards": {
     "megistus": [
@@ -337,6 +384,24 @@
       "featuregen": "medium",
       "wiring": "medium",
       "healing": "medium"
+    }
+  },
+  "Engines": {
+    "purpose": "Steps beside the rail for what rows settle. Horus hands out the job and runs the checks, Archimedes says whether one answer fits, an engine writes it. One that fails or is switched off leaves its part of the rail as it was",
+    "rows": {
+      "before": "Testgen",
+      "steps": "legis.holes hecate.sentences megistus.rules megistus.cases legis.ask megistus.answers legis.rows",
+      "otherwise": "the English Testgen writes the suite"
+    },
+    "code": {
+      "before": "megistus.lower_plan",
+      "steps": "codegen.emit",
+      "otherwise": "the builder writes everything"
+    },
+    "repair": {
+      "before": "horus.epoch_join horus.run_suite",
+      "steps": "oracle.check oracle.choose oracle.node",
+      "otherwise": "Healing"
     }
   }
 }
