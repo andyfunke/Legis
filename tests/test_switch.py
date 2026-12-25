@@ -50,6 +50,14 @@ class Switch(unittest.TestCase):
         self.assertEqual(r['writers'], {'p01': 'english'})
         self.assertIn('turned off', r['why'])
 
+    def test_an_english_test_that_lets_a_survivor_through_leaves_its_row_open(self):
+        mech = {'cases': 4, 'cut': ['R05', 'R06'], 'rejected': [], 'kept': ['t_a']}
+        r = switch.resolve(True, mech, {'kept': ['p03_fee'], 'unclosed': {'R05': ['the cap is 2001']}})
+        self.assertEqual((r['route'], r['missing']), ('held', ['R05']))
+        self.assertEqual(r['writers'], {'t_a': 'mechanical', 'p03_fee': 'english'})
+        self.assertIn('R05', r['why'])
+        self.assertEqual(switch.resolve(True, mech, {'kept': ['p03_fee'], 'unclosed': {}})['route'], 'english')
+
 
 if __name__ == '__main__':
     unittest.main()

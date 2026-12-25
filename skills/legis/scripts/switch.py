@@ -11,7 +11,10 @@ held by name. The receipt says which Testgen wrote each test and why it switched
     resolve(rows, mechanical, english=None) -> {'route', 'missing', 'kept', 'writers', 'why'}
       rows        True when the scope has Jacquard rows
       mechanical  None, or {'error', 'cases', 'cut', 'rejected', 'kept'} as mechanical.py reports it
-      english     None when English did not run, else {'error', 'kept'} as testgen.py reports it
+                  ('same' names the wrong versions no kind of state tells apart: closed, and passed on by name)
+      english     None when English did not run, else {'error', 'kept'} as testgen.py reports it, and
+                  'unclosed': {row: survivors} from `mechanical.py closes`, when its tests let a survivor through.
+                  Such a row stays open and holds the scope; everything finished is kept
 """
 
 
@@ -50,6 +53,10 @@ def _english(english, missing, why, writers, kept):
                     why=f'{why}; English Testgen also failed: {english["error"]}')
     for name in _names(english.get('kept')):
         writers.setdefault(name, 'english')
+    if english.get('unclosed'):
+        still = _names(english['unclosed'])
+        return dict(route='held', missing=still, kept=kept, writers=writers,
+                    why=f"{why}; the English tests still let a survivor of {', '.join(still)} through")
     return dict(route='english', missing=missing or 'all', kept=kept, writers=writers, why=why)
 
 

@@ -1,46 +1,50 @@
 #!/usr/bin/env python3
 """Mechanical Testgen: a specification in, the smallest set of falsifiable tests out. No model.
 
-usage: mechanical.py cases STORE SCOPE [--read FILE ...] --out DIR     DIR/cases.json: the case tree Horus takes
+usage: mechanical.py cases STORE SCOPE [--read FILE ...] --out DIR
+                                                      DIR/cases.json: the case tree Horus takes
+                                                      DIR/enclosure.json: the sieve while it empties, then the verdict
+                                                      DIR/open.json: the rows English takes over, with their survivors
        mechanical.py write STORE SCOPE [--read FILE ...] --cases FILE --out DIR [--whole]
                                                       the tests, a witness beside them
+       mechanical.py closes DIR/open.json TESTS [PATH ...]  the survivors that English's tests let through
        mechanical.py find DIR WHAT                       the tests a rule or key gave, or the keys a test came from
 STORE is what slices.py admitted. One firing opens the pieces of its own epoch by key@revision, no
 others. SCOPE is card:NAME or ROOT. ROOT opens the joins, and takes each feature as --read: the
 witness files of the frozen suites, refused when they came from other revisions than the store has.
 FILE is the frame's archimedes record. --whole writes the second set that ROOT needs.
 
-declarants.py reads the rules, versions.py makes every wrong version, andyfunke/archimedes chooses:
-reduce_cases merges inputs that no wrong version tells apart, minimum_suite picks the fewest that
-show every one, decoder reads the choice back. born.py then runs each test against the rules as
-code and against the wrong versions this file wrote into the witness. An open sentence is a cut.
+declarants.py reads the rules, versions.py makes every wrong version, enclosure.py empties the sieve of them on idle
+processors, andyfunke/archimedes chooses: reduce_cases merges inputs that no wrong version tells apart, decoder reads
+the choice back. The suite is closed when no wrong version is open. A SIGTERM ends the search with what it has. An
+open sentence is a cut, and so is a row with a survivor.
 """
 import argparse
 import ast
 import hashlib
 import json
-import multiprocessing
+import os
 import random
 import re
+import signal
+import subprocess
 import sys
+import tempfile
 from collections import Counter
-from itertools import combinations, product
+from itertools import combinations
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True
 import declarants
+import enclosure
 import slices
 import versions
 sys.path.append(str(HERE.parents[1]/'horus/scripts'))
 import archimedes
 
-SEARCH = 22          # minimum_suite is exponential: a larger remainder is chosen greedily
 TIED = 3             # rows judged together in one run, unless --together says otherwise
-WALKS = 1000         # longer runs tried for them
-RUNS = 7000          # sessions every wrong version is tried on; the others are kept for one that none of these shows
-WIDER = 20000        # inputs tried for a wrong version that the first inputs do not show
 HEAD = '''import unittest
 {imports}
 
@@ -114,97 +118,6 @@ def call(scope, name):
     return (lambda *a: scope[outer](scope[inner](*a))) if inner else scope[outer]
 
 
-def sessions(run, text, ops, holes, joined=None, declared=()):
-    """Every step from every state a short session reaches, then one more step that shows what was kept."""
-    code, opening = compile(text, 'rules', 'exec'), next((n for n in ops if 'opens' in ops[n]), None)
-    near = numbers(dict(holes=[h for h in holes if not opening or not re.search('[%*/]', h[1])]))
-    kept = re.findall(r'(?m)^(\w+) = ', text) if opening else [
-        line.split(' = ')[0] for line in text.split('def ')[0].splitlines() if ' = ' in line]
-    starts = [((opening, v),) for v in (1, 0, max(numbers(dict(holes=holes))))] if opening else [()]
-
-    def after(steps):
-        scope = {}
-        exec(code, scope)
-        answers = [ask(call(scope, n), a) for n, *a in steps]
-        return tuple(scope[k] for k in kept), answers and answers[-1]
-    names = [n for n in [*ops, *(joined or ())] if n != opening]
-    fixed = {n: ops[n]['takes'] if n in ops else [None] for n in names}      # what only an earlier feature reads
-    long = {n for n in names if n in ops and any(h == 'RP' for h, *_ in holes) and any('for _ in' in line for line in ops[n]['lines'])}
-    args = lambda n, values: [(n, *v) for v in product(*(f or [v for v in values if n not in long or v <= 100] for f in fixed[n]))]
-    found, seen, edge = {}, {after(starts[0])[0]}, starts
-    plain = [s for n in ops if n != opening and fixed[n] for s in args(n, near)]
-    good, chain = {n: next((s for s in args(n, near) for start in [starts[0], *((*starts[0], p) for p in plain)]
-                            if not refused(after((*start, s))[1])), None) if fixed[n] else (n,) for n in names}, starts[0]
-    for s in filter(None, good.values()):                            # an operation that needs more than one before it
-        chain = (*chain, s)
-    good.update({n: next((s for s in args(n, near) if not refused(after((*chain, s))[1])), None) for n in names if not good[n]})
-    follow = [s for s in good.values() if s]
-    least = {0} | {v for s in follow for v in s[1:] if type(v) is int}
-    aims = {n - v for n in near for v in least}                      # one good step away from an edge
-    for depth in range(4):
-        grown, told = [], set()
-        for steps in edge:
-            state = after(steps)[0]
-            amounts = sorted({*near, *(a - v for a in aims for v in state if type(v) is int)})
-            for step in [s for n in names if fixed[n] for s in [*args(n, amounts), *(
-                    (*good[n][:i + 1], bad, *good[n][i + 2:]) for i, f in enumerate(fixed[n]) if not f and good[n] and depth < 2 and n in ops
-                    for bad in versions.bad(good[n][i + 1]))]] + [(n,) for n in names if not fixed[n]]:
-                now, answer = after((*steps, step))
-                found[repr((*steps, step))] = (*steps, step)
-                if now not in seen:
-                    seen.add(now)
-                    grown.append((*steps, step))
-                # what this step kept shows only in the next one: once per state and kind of answer
-                side = step[1:] and (type(step[-1]) is int and step[-1] > max(least), type(step[-1]) is int)
-                kind = state, step[0], answer if refused(answer) else now[1:], side
-                for last in follow if kind not in told and depth < 3 else ():
-                    found[repr((*steps, step, last))] = (*steps, step, last)
-                told.add(kind)
-        near_edge = lambda steps: not any(type(v) is int and v in aims and v > max(least) for v in after(steps)[0])
-        most = lambda steps: [-v for v in after(steps)[0] if type(v) is int]
-        moved = {tuple(v != w for v, w in zip(after(g)[0], after(starts[0])[0])): g for g in sorted(grown, key=size)[::-1]}
-        edge = list(dict.fromkeys([*moved.values()] + sorted(grown, key=lambda g: (near_edge(g), size(g)))[:4] + sorted(
-            grown, key=most)[:2] + sorted(grown, key=size)[:4]))
-    for name in names if opening else ops:                           # each operation once more, later on
-        done = {g: after(g)[1] for g in found.values() if g and g[-1][0] == name and all(
-            type(v) is int or v in (f or ()) for s in g[len(starts[0]):] for v, f in zip(s[1:], fixed[s[0]]))}
-        once = min((g for g in done if not refused(done[g])), key=len, default=())
-        other = min((g for g in done if once and g[-1] == once[-1] and done[g] != done[once]), key=len, default=())
-        found.update({repr(g): g for g in (once + once[len(starts[0]):], once + other[len(starts[0]):])})
-    for g in [g + (step,) for g in declared for step in follow]:     # each declared case, then what it kept
-        found[repr(g)] = g
-    for n in long:                                                   # the limit of a long repetition, once
-        most = [(*chain, (n, v)) for v in near if v > 100 and not refused(after((*chain, (n, v)))[1])][-1:]
-        found.update({repr(g): g for g in [*most, *((*chain, (n, v)) for v in near if v > 100 and most and v > most[0][-1][1])]})
-    return [g for g in found.values() if g]
-
-
-def wander(book, ops, right):
-    """Longer runs of any steps; an input is small, near an edge, or of a kind that no rule takes."""
-    draw, near = random.Random(0), numbers(next(iter(ops.values())))
-    small = [n for n in near if n <= 100]
-    some = lambda: draw.choice([draw.randint(0, 5), draw.randint(0, 5), draw.randint(0, max(small)), draw.choice(small), draw.choice([max(near), *versions.bad(1)])])
-    for walk in range(4 * WALKS):
-        steps = [(book['opening'], walk)] * bool(book['opening'])
-        for name in draw.choices([*ops], k=5 + walk % 12):
-            step = (name, *(draw.choice(f) if f else some() for f in ops[name]['takes']))
-            if not refused(right(*steps, step)[-1]) or draw.random() < .2:       # mostly steps that do something
-                steps.append(step)
-        yield tuple(steps)
-
-
-def side_by_side(work, items):
-    """work(item) for every item, on every processor. The answers do not depend on how many there are."""
-    global _work
-    _work = lambda i: work(items[i])
-    with multiprocessing.get_context('fork').Pool() as pool:
-        return pool.map(_one, range(len(items)), chunksize=1)
-
-
-def _one(i):
-    return _work(i)
-
-
 def path(call, given):
     """The lines of the rules this input runs through."""
     lines = []
@@ -221,38 +134,9 @@ def size(given):
         abs(v) for v in given if type(v) is int), repr(given)
 
 
-def numbers(op):
-    found = {int(w) for h in op['holes'] for w in h[1].replace('(', ' ').replace(')', ' ')
-             .replace(',', ' ').split() if w.isdigit()}
-    return sorted({n + d for n in found | {0} for d in (-1, 0, 1)} | {n // 2 for n in found})
-
-
-def lawful(op):
-    return lambda g: eval(' and '.join(op['given']) or 'True', dict(zip(op['params'], g)))
-
-
-def inputs(op, call, more=()):
-    """Every number the rules name, one step round it, half of it, and one bad input at a time."""
-    near, count = numbers(op), len(op['params'])
-    if count == 1:
-        pool = [(n,) for n in range(-1, 4 * max(near) + 1)]
-    elif count == 2:        # the second input is also placed at every such distance from the first
-        steps = {s + t for s in {*near, *more} for t in (-max(near), 0, max(near))}
-        pool = [*product(near, near), *((a, a + s) for a in near for s in sorted(steps))]
-    else:
-        few = sorted({*near, *range(count + 1)}, key=abs)[:max(3, int(20000 ** (1 / count)))]
-        pool = list(product(few, repeat=count))
-    if any(h[0] == 'RE' for h in op['holes']):
-        good = min((g for g in pool if not refused(ask(call, g))), key=size)
-        pool += [good[:i] + (bad,) + good[i + 1:] for i in range(count) for bad in versions.bad(good[i])]
-    else:                                       # nothing is said about other inputs: none is tried
-        pool = list(filter(lawful(op), pool))
-    return list({repr(g): g for g in pool}.values())
-
-
 def smallest(duties):
     """case -> duties, preferred cases first. The fewest cases that meet every duty, and how few there could be at least.
-    Every shrinking step keeps the optimum, so an exact search of what is left proves the number."""
+    Every shrinking step keeps the optimum, and `least` is how many duties are left that no two share a case for."""
     need, taken, least = frozenset().union(*duties.values()), [], 0
     cases = list(duties)
     while need:
@@ -281,18 +165,17 @@ def smallest(duties):
             if grown == part:
                 break
             part = grown
-        if len(group) <= SEARCH:
-            found = archimedes.minimum_suite(part, {c: duties[c] & part for c in group})
-            least += len(found)
-        else:
-            found, rest, apart = [], set(part), set(part)
-            while rest:
-                found.append(max(group, key=lambda c: len(duties[c] & rest)))
-                rest -= duties[found[-1]]
-            while apart:                                         # duties no one case meets two of
-                duty = min(apart, key=lambda d: (sum(d in duties[c] for c in group), repr(d)))
-                apart = apart.difference(*(duties[c] for c in group if duty in duties[c]))
-                least += 1
+        found, rest, apart = [], set(part), set(part)
+        while rest:
+            found.append(max(group, key=lambda c: len(duties[c] & rest)))
+            rest -= duties[found[-1]]
+        for c in found[:]:                                       # one that the later ones made needless
+            if part <= set().union(*(duties[k] for k in found if k != c)):
+                found.remove(c)
+        while apart:                                             # duties no one case meets two of
+            duty = min(apart, key=lambda d: (sum(d in duties[c] for c in group), repr(d)))
+            apart = apart.difference(*(duties[c] for c in group if duty in duties[c]))
+            least += 1
         taken += found
         need -= part
     return taken, least
@@ -315,7 +198,8 @@ def opened(store, scope, settled=()):
     get = lambda key: json.loads(st.get(key))['text']
     FIELDS.update(book['fields']), REFUSES.update(book['refuse'])
     return dict(book, name=name, keys=keys, rules={k: v for e in epochs.values() for k, v in e['rows'].items()} | {
-        cells[0]: key for key in keys for cells in [slices.cells(get(key))] if get(key).lstrip().startswith('|') and cells[0].endswith('-' + name)})
+        cells[0]: key for key in keys for cells in [slices.cells(get(key))] if get(key).lstrip().startswith('|') and cells[0].endswith('-' + name)},
+                sentences={cells[0]: cells[-1] for key in keys for cells in [slices.cells(get(key))] if get(key).lstrip().startswith('|')})
 
 
 def touches(book):
@@ -346,7 +230,7 @@ def tied(rows, on):
     return True
 
 
-def compound(book, of, most):
+def compound(book, of, most, stop=lambda: False):
     """Runs through the whole app that show each wrong version in the company of up to most - 1 other rows, each
     step's answer checked: a mistake that needs those rows to have acted before it can't hide."""
     op, on, ops, keeps = book['joins'][of], touches(book), book['ops'], bool(book['state'])
@@ -354,7 +238,7 @@ def compound(book, of, most):
     text, module = {o: versions.module(book, o) for o in owners}, lambda fault=None: '\n'.join(
         versions.watched(book, o, fault) for o in owners)
     kept, right = [k for s in book['state'].values() for k in s], session('\n'.join(text.values()))
-    parts, near = {n: [n] for n in ops} | {of: [op['inner'], op['outer']]}, {n: numbers(ops[n]) for n in ops}
+    parts, near = {n: [n] for n in ops} | {of: [op['inner'], op['outer']]}, {n: enclosure.numbers(ops[n]) for n in ops}
     names = [n for n in ops if keeps and ops[n]['owner'] in book['state']] + [of] * (1 + keeps)
     code, made = compile(module(), 'rules', 'exec'), {}
     for name, o in ops.items():                                      # every wrong version, wrong from the start
@@ -374,9 +258,20 @@ def compound(book, of, most):
             answer = ask(call(scope, name), given)
             out.append((answer, [*scope['_acted']] + [op['rule']] * (name == of), {k: scope[k] for k in kept}))
         return out
-    single = [] if keeps else [(of, *g) for g in inputs(ops[op['inner']], call(compiled('\n'.join(text.values())), op['inner']), near[op['outer']])
-                               if all(type(v) is int for v in g)]
-    for walk in range(WALKS) if keeps else single:                   # joined steps too are refused at times
+    def walks():
+        """Runs, one for each wrong version, again and again as long as a round still meets something new."""
+        if not keeps:
+            rows = enclosure.App(book, of, '\n'.join(text.values()))
+            yield from ((of, *g) for g in enclosure.around(rows, enclosure.Marks(rows), of) if all(type(v) is int for v in g))
+            return
+        walk, before = 0, -1
+        while before < len(known) and not stop():
+            before = len(known)
+            for walk in range(walk, walk + len(made)):
+                yield walk
+            walk += 1
+    known = set()
+    for walk in walks():                                             # joined steps too are refused at times
         run, acted, seen, state = [], [], [], {}
         while len(run) < (4 + walk % 9 if keeps else 1):
             name = spread.choice(names) if keeps else of
@@ -398,6 +293,7 @@ def compound(book, of, most):
                     some = [c for k in range(1, most) for c in combinations(sorted(past - {row}), k) if tied((row, *c), on)]
                     found = archimedes.interactions({0: {(row, *c): which for c in some}}, [((row, *c),) for c in some])[0] if some else set()
                     duties[repr(run)] |= found
+                    known |= found
     need, tests, met = set().union(*duties.values()), [], {tuple(sorted(c)) for d in duties.values() for (c,), _ in d}
     while need:                                                      # far too many for the exact search
         best = max(duties, key=lambda i: (len(duties[i] & need), -len(i)))
@@ -434,115 +330,75 @@ def ordered(text, book, a, b):
         bool(book['opening']), len(r)) for x in steps[a] for y in steps[b])
 
 
-def suite(book, scope, together=TIED):
+def suite(book, scope, together=TIED, tell=lambda state: None, stop=lambda: False):
     """The tests of one scope, what each shows, and what is open or never shown."""
     ops, name = book['ops'], scope.removeprefix('card:')
     mine = [o for o in book['open'] if name in ('ROOT', o[1]) or o[1] not in book['owners']]
     if mine:
-        return dict(tests=[], open=mine)
+        return dict(tests=[], open=mine, never_shown=[], endings={}, alive=[])
     units = [n for n, o in ops.items() if o['owner'] == name] if name != 'ROOT' else list(book['joins'])
     if name in book['state']:
         units = [name]
-    tests, open_, never, least, told_by = [], [], [], 0, set()
+    tests, open_, never, least, told_by, endings, alive, tried = [], [], [], 0, set(), {}, [], Counter()
     for of in units:
         op = ops.get(of) or book['joins'].get(of) or dict(ops[next(
             n for n, o in ops.items() if o['owner'] == of)], params=[], rows=[])
         text = {o: versions.module(book, o) for o in dict.fromkeys(
             [ops[op['inner']]['owner'], ops[op['outer']]['owner']] if name == 'ROOT' else [name])}
         keeps = [o for o in text if o in book['state']]
-        if keeps:
-            build = lambda change={}: session('\n'.join({**text, **change}.values()))
-        elif name == 'ROOT':
-            build = lambda change={}: call(compiled('\n'.join({**text, **change}.values())), of)
-        else:
-            build = lambda change={}: compiled({**text, **change}[name])[of]
-        right = build()
         if name == 'ROOT':
-            first = compiled(text[ops[op['inner']]['owner']])[op['inner']]
-            wrong = [(f"{op['rule']}: {words}", build(change), change) for words, n, how in versions.handoff(
-                op['inner'], op['outer'], ops) for change in [{ops[n]['owner']: versions.module(
-                    book, ops[n]['owner'], swap={n: how})}]]
-        if keeps:
-            others = {n: o for n, o in ops.items() if o['owner'] == keeps[0] and 'opens' not in o}
-            pool = sessions(right, '\n'.join(text.values()), {n: o for n, o in ops.items() if o['owner'] == keeps[0]}, [
-                h for o in (others[next(iter(others))], *([ops[op['inner']]] if name == 'ROOT' else ()))
-                for h in o['holes']], name == 'ROOT' and [of], [e['run'] for e in book['examples']])
-            every = -(-len(pool) // RUNS)
-            pool, rest = pool[::every], [g for i, g in enumerate(pool) if i % every]
-            if name == 'ROOT':                                       # steps outside the join only set it up
-                pool = [g for g in pool if any(s[0] == of for s in g) and all(
-                    s[0] != of or not refused(ask(first, s[1:])) for s in g)]
-        elif name == 'ROOT':
-            pool = [g for g in inputs(ops[op['inner']], first, numbers(ops[op['outer']]))
-                    if not refused(ask(first, g))]
+            rows = enclosure.App(book, of, '\n'.join(text.values()))
+            change = [*enclosure.joints(book, of)]
+            wrong = [(words, None, '\n'.join({**text, **new}.values())) for words, new in change]
         else:
-            pool = inputs(op, right)
+            rows = enclosure.Rows(book, name, None if keeps else of)
+            wrong = enclosure.rivals(book, name, rows)
+            change = [(words, {name: code if hole is None else rows.source({hole: code})}) for words, hole, code in wrong]
+        right = session('\n'.join(text.values()))
+        if not keeps:
+            right = lambda *g, all_=right: all_((of, *g))[0]
+        ask_right = (lambda g: ('tuple', right(*g))) if keeps else (lambda g: right(*g))
+        marks = enclosure.Marks(rows)
         worked = [e for e in book['examples'] if keeps or e['run'][-1][0] == of]
         for e in worked:
             e['given'] = e['run'] if keeps else e['run'][-1][1:]
-            pool += [e['given']] * (repr(e['given']) not in set(map(repr, pool)))
+        run_of = lambda g: tuple(g) if keeps else ((of, *g),)
+        if not keeps and name == 'ROOT':                         # nothing said of an input alone: from the feature inside
+            marks.names = [of]
+        found = enclosure.enclose(rows, wrong, list({repr(e['given']): run_of(e['given']) for e in worked}.values()), tell=tell, stop=stop)
+        pool = [run if keeps else run[0][1:] for run in found['runs']] + ([] if keeps else [*enclosure.around(rows, marks, of)])
+        pool = [*{repr(g): g for g in pool}.values()]
         if name != 'ROOT':
-            given = {a[1] for a in (ask(right, g) for g in pool) if a[0] == 'int'}
-            top = max(given, default=0)
-            wrong = [(words, build({name: code}), {name: code}) for i, words, new in versions.changes(
-                op, (top + 1) // 2, max(given - {top}, default=0), book['state'].get(name, ()))
-                for code in [versions.module(book, name, {i: new})]]
-            wrong += [(': ' + words, build({name: code}), {name: code}) for n in (others if keeps else ())
-                      for words, code in [versions.remembers(n, text[name])]]
-            wrong += [(f'{rule}: ' + words, build({name: code}), {name: code}) for rule, pair in book['orders'].items() if keeps
-                      for a, b in (pair, pair[::-1]) for words, code in [versions.unseen(a, b, text[name], book['state'][name])]]
-            for n in others if keeps else [of]:
-                met = lambda g: ask(probe, (*g[:-1], ('_met_' + n, *g[-1][1:])) if keeps else g)[1]
-                probe = session(text[name] + versions.meeting(n, ops[n])) if keeps else compiled(
-                    text[name] + versions.meeting(n, ops[n]))['_met_' + n]
-                clash = {}
-                for g in pool:                                       # the rows against each other, before any test
-                    if (not keeps or g[-1][0] == n) and all(type(v) is int for v in (g[-1][1:] if keeps else g)):
-                        two = met(g)[-1][1] if keeps else met(g)
-                        clash.update({(two[0][0], r): (g[-1] if keeps else (n, *g)) for r, w in two[1:]
-                                      if w != two[0][1] and r not in ops[n]['yields'] and (two[0][0], r) not in clash})
+            for n in rows.names:
+                probe, clash = enclosure.Alone(rows, text[name] + versions.meeting(n, ops[n])), {}
+                for env, steps in states(rows, marks, found['states']) if keeps else [({}, [(of, *g) for g in pool])]:
+                    for step in steps:                           # the rows against each other
+                        if step[0] == n and all(type(v) is int for v in step[1:]):
+                            two = probe.step('_met_' + n, step[1:], env)[0][1]
+                            clash.update({(two[0][0], r): step for r, w in two[1:]
+                                          if w != two[0][1] and r not in ops[n]['yields'] and (two[0][0], r) not in clash})
                 open_ += [(r, name, f"{q} and {r} both refuse {s[0]}({', '.join(map(str, s[1:]))}), and no row says which wins")
                           for (q, r), s in clash.items()]
-                for r in ops[n]['yields']:
-                    lines = sorted(ops[n]['lines'], key=lambda line: line not in [i for q, i, _ in versions.refusals(ops[n]) if q == r])
-                    code = versions.module(book, name, swap={n: dict(lines=lines)})
-                    wrong.append((f'{r}: is asked first', build({name: code}), {name: code}))
-            if book['opening']:                                      # one that can't even open shows nothing about a row
-                wrong = [w for w in wrong if not refused(w[1]((book['opening'], 1))[0])]
             open_ += [('', name, f'the order of {a} and {b} matters, and no Order row says so') for a, b in combinations(
-                others if keeps else (), 2) if {a, b} not in map(set, book['orders'].values()) and ordered(text[name], book, a, b)]
+                rows.names if keeps else (), 2) if {a, b} not in map(set, book['orders'].values()) and ordered(text[name], book, a, b)]
             apart = [eval(f"lambda {', '.join(op['params'])}: " + t)
                      for part, other, t in op['rows'] if not other and part == op['rows'][0][0]]
             if any(sum(ask(r, g)[1] is True for r in apart) > 1 for g in pool):
                 open_.append(('', name, of + ': two rows apply to one input'))
-        known = {}
-        differs = lambda call, g: repr(ask(call, g)) != (known.get(repr(g)) or known.setdefault(repr(g), repr(ask(right, g))))
-        lost, walks, spread = [], [], random.Random(0)                      # shown by none of these: look wider
-
-        def tell(made):
-            """The runs that show one wrong version, or the first longer run of any steps that does."""
-            nonlocal walks
-            some = {i for i, g in enumerate(pool) if differs(made, g)}
-            walks = walks or ([] if some else [*rest, *wander(book, others, right)])
-            return some, None if some else next((w for w in walks if differs(made, w)), None)
-        told = side_by_side(tell, [w[1] for w in wrong]) if keeps else []
-        lost, first_runs = [w[0] for w, (some, hit) in zip(wrong, told) if not some and not hit], len(pool)
-        pool += {repr(hit): hit for _, hit in told if hit}.values()
-        for words, made, _ in () if keeps else (w for w in wrong if not any(differs(w[1], g) for g in pool)):
-            sides = [[g[i] for g in pool if type(g[i]) is int] for i in range(len(op['params']))]
-            tries = (tuple(spread.randint(min(s), max(s)) for s in sides) for _ in range(WIDER))
-            allowed = lawful(op) if name != 'ROOT' else lambda g: not refused(ask(first, g))
-            hit = next((g for g in tries if differs(made, g) and allowed(g)), None)
-            lost.append(words) if hit is None else pool.append(hit)
-        never += lost
-        answer = {repr(g): ask(right, g) for g in pool}
-        shown = {repr(g): set() for g in pool}
-        for i, (words, made, _) in enumerate(wrong):
-            for g in (g for at, g in enumerate(pool) if (at in told[i][0] if keeps and at < first_runs else differs(made, g))):
-                shown[repr(g)].add(i)
+        for i, e in found['endings'].items():                    # the same words at two nodes: the lesser ending counts
+            endings[wrong[i][0]] = min(e, endings.get(wrong[i][0], e), key=('open', 'same', 'proven', 'told').index)
+        never += [wrong[i][0] for i, e in sorted(found['endings'].items()) if e == 'same']
+        open_ += [(wrong[i][0].split(':')[0], name, f'{wrong[i][0]}: no run found yet that tells it')
+                  for i, e in sorted(found['endings'].items()) if e == 'open']
+        alive += [(wrong[i][0], text, change[i][1]) for i, e in sorted(found['endings'].items()) if e == 'open']
+        tried.update(runs=found['thrown'] + len(found['runs']), kinds_of_state=len(found['states']), aimed=found['aims'])
+        told = {i for i, e in found['endings'].items() if e == 'told'}
+        answer = {repr(g): ask_right(g) for g in pool}
+        shown = dict(zip(answer, enclosure.shown(rows, wrong, told, [*map(run_of, pool)])))
         # duties: every wrong version, every path through a feature's rules, every edge met exactly,
         # every example the rules give
-        paths = {repr(g): dict(path=path(right, g) if name != 'ROOT' and not keeps else ()) for g in pool}
+        plain = None if keeps or name == 'ROOT' else compiled(text[name])[of]
+        paths = {repr(g): dict(path=path(plain, g) if plain else ()) for g in pool}
         duties = {g: set(d) | shown[g] for g, d in archimedes.interactions(paths, [('path',)]).items()}
         for left, other in {tuple(re.split(' [<>=]+ ', h[1])) for h in op.get('holes', ())   # both sides equal
                              if h[0] == 'ED' and h[1].count(' ') == 2 and h[1].split(' ')[0] in op['params']}:
@@ -564,8 +420,7 @@ def suite(book, scope, together=TIED):
         chosen, low = smallest({g: frozenset(duties[g]) for g in given if merged[g] == g})
         chosen, least = sorted(chosen, key=list(given).index), least + low
         # read back: with this choice, every wrong version that differs at all looks different
-        archimedes.decoder([None, *(i for i in range(len(wrong)) if wrong[i][0] not in lost)],
-                           lambda i: tuple(i in shown[g] for g in chosen), lambda i: i is None)
+        archimedes.decoder([None, *sorted(told)], lambda i: tuple(i in shown[g] for g in chosen), lambda i: i is None)
         load = Counter()
         falsifiers = {g: [] for g in chosen}
         for i in range(len(wrong)):
@@ -574,8 +429,7 @@ def suite(book, scope, together=TIED):
                 load[g] += 1
         for g in chosen:
             tests.append(dict(of=of, calls=[given[g]], want=[answer[g]], text=text,
-                              shows=len(shown[g]), wrong=[(wrong[i][0], wrong[i][2]) for i in
-                                                          falsifiers[g] or sorted(shown[g])[:1]], keeps=bool(keeps)))
+                              shows=len(shown[g]), wrong=[change[i] for i in falsifiers[g] or sorted(shown[g])[:1]], keeps=bool(keeps)))
         open_ += [(rule, name, f'{rule}: none of its cases tells it from a wrong version')
                   for rule in sorted(rules - told_by)]
         if name != 'ROOT' and not keeps:                         # the same operation asked again
@@ -589,7 +443,7 @@ def suite(book, scope, together=TIED):
             least += 1
     met, apart = 0, []
     for of in units if name == 'ROOT' and not open_ else ():
-        more, met, apart = compound(book, of, together)
+        more, met, apart = compound(book, of, together, stop)
         for t in more:                                               # a run that is a test already only gains
             same = next((u for u in tests if u['calls'][0] in (t['calls'][0], t['calls'][0][0][1:])), None)
             same.update(acts=t['acts'], rows=t['rows'], wrong=same['wrong'] + t['wrong']) if same else tests.append(t)
@@ -598,8 +452,55 @@ def suite(book, scope, together=TIED):
             f"{s[0]}({', '.join(map(repr, s[1:]))})" for s in t['calls'][0])
     untold = [n for n in book['state'].get(name, ()) if sum(f'`{n} = ' in w for w in never) and not any(
         f'`{n} = ' in w for t in tests for w, _ in t['wrong'])]      # kept, but no operation ever tells it
-    return dict(tests=tests, open=open_, untold=untold, met_together=met, never_together=apart, never_shown=never, at_least=least, wrong_versions=len(
-        {w for t in tests for w, _ in t['wrong']}) + len(never))
+    return dict(tests=tests, open=open_, untold=untold, met_together=met, never_together=apart, never_shown=never, at_least=least,
+                endings=endings, alive=alive, tried=tried, wrong_versions=len({w for t in tests for w, _ in t['wrong']}) + len(never))
+
+
+def states(rows, marks, runs):
+    """(what is kept, the steps worth taking there) for one state of every kind. Each run is another one and a step."""
+    seen = {}
+    for run in runs:
+        env, rest = (seen[run[:-1]], run[-1:]) if run[:-1] in seen else (dict(rows.start), run)
+        for name, *given in rest:
+            env = rows.keep(rows.run(name, rows.step(name, given, env))[1])
+        seen[run] = env
+        yield env, marks.steps(env)
+
+
+def files(book, text):
+    """{file: code} of these modules, each opened the way the product is."""
+    ops, opening = book['ops'], book['opening']
+    file = {o['owner']: o['module'] for o in ops.values()}
+    return {file[o]: code.replace(f'def {opening}(', 'def _open(') + versions.wrapped(ops[opening]) if opening else code
+            for o, code in text.items()}
+
+
+def left(book, scope, found):
+    """What English takes over, one row at a time: [{row, key, sentence, epoch, why, tried, survivors}]. A survivor
+    comes with its modules, so that a test written for the row can be run against it."""
+    rows = {}
+    for rule, _, why in found['open']:
+        rows.setdefault(rule, dict(row=rule, key=book['rules'].get(rule), sentence=book['sentences'].get(rule), scope=scope,
+                                   epoch=book['keys'], why=[], tried=found.get('tried'), survivors=[]))['why'].append(why)
+    for words, right, wrong in found.get('alive', ()):
+        rows[words.split(':')[0]]['survivors'].append(dict(why=words, right=files(book, right), wrong=files(book, {**right, **wrong})))
+    return [*rows.values()]
+
+
+def closes(open_file, tests, paths=()):
+    """{row: the survivors that these tests still let through}, for the rows that have any. A test counts when it is
+    green on the rows as code and red on the survivor."""
+    def green(modules):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, code in modules.items():
+                target = Path(folder)/name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(code)
+            done = subprocess.run([sys.executable, '-B', '-m', 'unittest', 'discover', '-s', str(tests)], capture_output=True, text=True,
+                                  env={**os.environ, 'PYTHONPATH': os.pathsep.join([folder, *map(str, paths)])})
+            return done.returncode == 0 and 'Ran 0 tests' not in done.stderr
+    return {row['row']: still for row in json.loads(Path(open_file).read_text()) for still in [
+        [s['why'] for s in row['survivors'] if not green(s['right']) or green(s['wrong'])]] if still}
 
 
 def write(book, scope, found, cases, out, whole):
@@ -613,7 +514,6 @@ def write(book, scope, found, cases, out, whole):
     opening = book['opening']
     modules = sorted({o for t in found['tests'] for o in t['text']})
     full = lambda n: f'self.app.{n}' if opening else f'{module(owner(n))}.{n}'
-    code_of = lambda o, code: code.replace(f'def {opening}(', 'def _open(') + versions.wrapped(ops[opening]) if opening else code
     body = HEAD.format(name=name, imports='import importlib\n' + '\n'.join(
         f'import {module(o)}' for o in modules) + '\n' + (f"from contracts import {', '.join(sorted(book['fields']))}\n" if opening else ''),
         records=RECORDS.format(fields=book['fields'], given=versions.answers(book)) if opening else '')
@@ -651,8 +551,8 @@ def write(book, scope, found, cases, out, whole):
                 body += line(full(inner), repr(given), handed, acts) + line(
                     full(outer), f'({handed[1]!r},)', want, acts)
         entries[f'{stem}.{name}.{test}'] = dict(
-            kind='new', case=ids[t['title']], keys=[rules[r] for r in came(t)], right={file[o]: code_of(o, code) for o, code in t['text'].items()},
-            wrong=[dict(why=why, key=rules.get(why.split(':')[0]), files={file[o]: code_of(o, code) for o, code in {**t['text'], **change}.items()})
+            kind='new', case=ids[t['title']], keys=[rules[r] for r in came(t)], right=files(book, t['text']),
+            wrong=[dict(why=why, key=rules.get(why.split(':')[0]), files=files(book, {**t['text'], **change}))
                    for why, change in t['wrong']])
     out.mkdir(parents=True, exist_ok=True)
     (out/(stem + '.py')).write_text(body)
@@ -733,15 +633,18 @@ def gate(folder):
 
 
 def summary(folder, cases_file):
-    """What the switch needs from a mechanical run: {error, cases, cut, rejected, kept}. Reads the case
-    tree's cuts and the gate's marks of every test in the folder. Nothing is run."""
+    """What the switch needs from a mechanical run: {error, cases, cut, rejected, kept, same}. Reads the case tree's
+    cuts and the gate's marks of every test in the folder. same: the wrong versions that no kind of state tells
+    apart, closed by name. Nothing is run."""
+    beside = Path(cases_file).with_name('suite.json')
+    same = json.loads(beside.read_text()).get('never_shown', []) if beside.exists() else []
     tree = json.loads(Path(cases_file).read_text())
     kids = tree.get('children', [])
     cut = [c['title'] for c in kids if c.get('cut')]
     marks_ = gate(folder)
     kept = sorted(k for k, m in marks_.items() if m['admitted'])
     rejected = sorted(k for k, m in marks_.items() if not m['admitted'])
-    return dict(error=None, cases=sum(1 for c in kids if not c.get('cut')), cut=cut, rejected=rejected, kept=kept)
+    return dict(error=None, cases=sum(1 for c in kids if not c.get('cut')), cut=cut, rejected=rejected, kept=kept, same=same)
 
 
 def main():
@@ -752,6 +655,8 @@ def main():
         return
     if sys.argv[1:2] == ['gate']:                      # gate FOLDER: the two booleans of each test
         return print(json.dumps(gate(sys.argv[2]), indent=1, sort_keys=True))
+    if sys.argv[1:2] == ['closes']:                    # closes OPEN.json TESTS [PATH ...]: what English's tests let through
+        return print(json.dumps(closes(sys.argv[2], sys.argv[3], sys.argv[4:]), indent=1, sort_keys=True))
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument('do', choices=('cases', 'write', 'find'))
     parser.add_argument('store'), parser.add_argument('scope')
@@ -761,8 +666,14 @@ def main():
     a = parser.parse_args()
     if a.do == 'find':
         return print('\n'.join(find(a.store, a.scope)))
-    book = opened(a.store, a.scope, a.read)
-    found = suite(book, a.scope, a.together)
+    book, halt = opened(a.store, a.scope, a.read), []
+    signal.signal(signal.SIGTERM, lambda *_: halt.append(1))     # ends with what it has: what is alive is open, by name
+
+    def tell(state, verdict='running'):                          # the sieve, as it empties
+        a.out.mkdir(parents=True, exist_ok=True)
+        (a.out/'enclosure.part').write_text(json.dumps(dict(state, scope=a.scope, verdict=verdict)))
+        (a.out/'enclosure.part').replace(a.out/'enclosure.json')
+    found = suite(book, a.scope, a.together, *(tell, lambda: bool(halt)) * (a.do == 'cases'))
     if a.do == 'write':
         cases, old = json.loads(Path(a.cases).read_text()), (a.out/'test_whole.py').exists()
         for whole in {a.whole, a.whole or old}:                      # an earlier revision's second set is written anew too
@@ -773,10 +684,12 @@ def main():
         {w.split(':')[0] for w, _ in t['wrong']} & {*book['rules']})) or a.scope
     tree = dict(title=a.scope, children=[dict(title=t['title'], spec=spec(t)) for t in found['tests']] + [
         dict(title=f'open: {rule} {text}', cut=True) for rule, _, text in found['open']])
-    (a.out/'cases.json').write_text(json.dumps(tree, indent=1))
-    (a.out/'suite.json').write_text(json.dumps(dict(found, tests=[
+    (a.out/'open.json').write_text(json.dumps(left(book, a.scope, found), indent=1))
+    (a.out/'suite.json').write_text(json.dumps(dict({k: v for k, v in found.items() if k != 'alive'}, tests=[
         dict(test=t['title'], shows=t['shows'], falsifiers=[w for w, _ in t['wrong']]) for t in found['tests']],
         verdict='smallest' if found.get('at_least') == len(found['tests']) else 'best found'), indent=1))
+    (a.out/'cases.json').write_text(json.dumps(tree, indent=1))
+    tell(dict(alive=[rule + ': ' + why for rule, _, why in found['open']], same=found['never_shown']), 'open' if found['open'] else 'closed')
 
 
 if __name__ == '__main__':

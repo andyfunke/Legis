@@ -23,6 +23,7 @@ import multiprocessing
 import os
 import random
 import re
+import signal
 from collections import deque
 
 import versions
@@ -47,8 +48,8 @@ def key(value):
 class Rows:
     """A feature's rows as code that can be left and taken up at any node."""
 
-    def __init__(self, book, name):
-        self.ops = {n: o for n, o in book['ops'].items() if o['owner'] == name}
+    def __init__(self, book, name, only=None):
+        self.ops, self.refuse = {n: o for n, o in book['ops'].items() if o['owner'] == name and only in (None, n)}, {'refuses', *book['refuse']}
         self.fields, self.opening, self.kept = book['fields'], book['opening'], [*book['state'].get(name, {})]
         self.compiled, self.work, scope = {}, 0, {}
         self.source = lambda holes=None: versions.module(book, name, holes)
@@ -264,7 +265,7 @@ class Sieve:
         """One operation of the shared run: (its answer, what is then kept, {wrong version: what it keeps instead}).
         Those it tells apart go into dead."""
         rows, wrong, left, own, gone = self.rows, self.wrong, {}, {}, set()     # mine: those with a state of their own
-        start, holes = rows.step(name, given, env), rows.holes[name]
+        start, holes = rows.step(name, given, env), getattr(rows, 'holes', {}).get(name)
 
         def watch(stack, item, asked, got, now):
             for hole in asked:
@@ -298,6 +299,13 @@ class Sieve:
             own.update({i: self.rows.keep(now) for i in group})
 
 
+def joints(book, of):
+    """Every wrong way to hand one result to the next: (words, {feature: its module instead})."""
+    op, ops = book['joins'][of], book['ops']
+    for words, n, how in versions.handoff(op['inner'], op['outer'], ops):
+        yield f"{op['rule']}: {words}", {ops[n]['owner']: versions.module(book, ops[n]['owner'], swap={n: how})}
+
+
 def rivals(book, name, rows):
     """Every wrong version of a feature: [(words, hole, other code)], or [(words, None, module)] when more than one
     node changes."""
@@ -311,7 +319,7 @@ def rivals(book, name, rows):
     one = [(words, hole, code) for hole, words, code in versions.changes(op, half, below, book['state'].get(name, ()))]
     whole, text = [], rows.source()
     if rows.kept:
-        whole += [versions.remembers(n, text) for n in rows.names]
+        whole += [(': ' + words, code) for n in rows.names for words, code in [versions.remembers(n, text)]]    # no one row's
         whole += [(f'{rule}: ' + words, code) for rule, pair in book['orders'].items() for a, b in (pair, pair[::-1])
                   if {a, b} <= {*rows.names} for words, code in [versions.unseen(a, b, text, book['state'][name])]]
     for n in rows.names:
@@ -324,6 +332,26 @@ def rivals(book, name, rows):
         opens = lambda r: Alone(rows, r[2] if r[1] is None else rows.source({r[1]: r[2]}))((rows.opening, 1))[0][0] != 'refuses'
         made = [r for r in made if r[1] not in {h for _, _, hs, _ in rows.blocks[rows.opening] for h in hs} and r[1] is not None or opens(r)]
     return made
+
+
+class App:
+    """Two features joined, as one that is run by itself: the operations of the one that keeps something, and the join."""
+
+    def __init__(self, book, of, text):
+        op, ops = book['joins'][of], book['ops']
+        inner, outer = ops[op['inner']], ops[op['outer']]
+        owners, holes = {inner['owner'], outer['owner']} & {*book['state']}, inner['holes'] + outer['holes']
+        self.ops = {n: dict(o, holes=holes) for n, o in ops.items() if o['owner'] in owners}
+        self.ops[of] = dict(inner, holes=holes, yields=[])
+        self.kept, self.opening = [k for o in owners for k in book['state'][o]], book['opening']
+        self.fields, self.refuse, self.first = book['fields'], {'refuses', *book['refuse']}, {}
+        self.names, self.alone = [n for n in self.ops if n != self.opening], Alone(self, text)
+        self.start = {k: self.alone.start[k] for k in self.kept}
+    answer, step, keep = Rows.answer, Rows.step, Rows.keep
+
+    def run(self, name, env, over=None, watch=None):
+        answer, now = self.alone.step(name, [env[p] for p in self.ops[name]['params']], self.keep(env))
+        return answer, self.keep(now)
 
 
 class Alone:
@@ -341,7 +369,8 @@ class Alone:
     def step(self, name, given, mine):
         self.scope.update({k: v.copy() if type(v) in (dict, list) else v for k, v in mine.items()})
         try:
-            answer = self.rows.answer(self.scope[name](*given))
+            outer, _, inner = name.rstrip(')').partition('(')     # 'ride(fare)' is one step
+            answer = self.rows.answer(self.scope[outer](self.scope[inner](*given)) if inner else self.scope[outer](*given))
         except Exception as error:
             answer = 'refuses', type(error).__name__
         return answer, self.now()
@@ -388,6 +417,15 @@ class Marks:
                         int(w) for h in met for w in re.findall(r'\b\d+\b', h[1])}]
                 self.about[n, p] = near, {k for h in met for k in names(h[1])} & {*rows.kept}, odd(near)
 
+        own = {n: [o['holes'][int(i)][0] for line in o['lines'] for i in re.findall(r'{(\d+)}', line)] for n, o in rows.ops.items()}
+        self.said = {n: None if 'RE' in own[n] else eval(f"lambda {', '.join(o['params'])}: " + (' and '.join(o['given']) or 'True'))
+                     for n, o in rows.ops.items()}
+
+    def may(self, name, given):
+        """Whether the rows say anything about this input: without a refusal they speak of lawful whole numbers only."""
+        return not self.said[name] or all(type(v) is int or v in (listed or ()) for v, listed in zip(
+            given, self.takes[name])) and self.said[name](*given) is True
+
     def kinds(self, env):
         """The kind of state this is: where each kept thing lies among the numbers it is compared with."""
         return tuple(self.kind(env[k], self.edges[k]) for k in self.rows.kept)
@@ -411,7 +449,8 @@ class Marks:
                 values.append([*listed] if listed else [
                     *(n for n in sorted(some, key=lambda n: (abs(n), n)) if name not in self.long or n <= max(near)), *odd])
             for given in itertools.product(*values):
-                yield name, *given
+                if self.may(name, given):
+                    yield name, *given
 
     def cost(self, step):
         return 1 + sum(max(v, 0) for v in step[1:] if type(v) is int) * (step[0] in self.long)
@@ -436,7 +475,8 @@ def tree(rows, marks, seed):
         name, given = draw.choice(marks.names), []
         for p, listed in zip(rows.ops[name]['params'], marks.takes[name]):
             given.append(draw.choice(listed) if listed else some(name, p, given[-1] if given else None))
-        steps.append((name, *given))
+        if marks.may(name, given):
+            steps.append((name, *given))
     return tuple(steps)
 
 
@@ -508,36 +548,48 @@ def chase(sieve, i, starts):
     return 'same', None
 
 
-def beside(sieve, i):
-    """An operation that keeps nothing: every kind of input. `prove` asks the rest, when the rows bound them."""
-    rows, marks = sieve.rows, Marks(sieve.rows, [sieve.wrong[i][2]])
-    for name in marks.names:
-        op, near = rows.ops[name], marks.near
+def around(rows, marks, name):
+    return (given for given in _around(rows, marks, name) if marks.may(name, given))
+
+
+def _around(rows, marks, name):
+    """Every kind of input of an operation that keeps nothing: each number the rows name, those beside, between and
+    beyond them, each such distance from one input to the next, and one input of a wrong kind at a time."""
+    near, count = marks.near, len(rows.ops[name]['params'])
+    if count == 1:
         middle = {(a + b) // 2 for a, b in itertools.pairwise(near)}
         many = sorted({*near, *middle, *(k * n for n in near for k in (2, 4))})
-        count = len(op['params'])
-        if count == 1:
-            tries = ((x,) for x in itertools.chain(many, marks.odd, range(-1, 4 * marks.top + 1)))
-        else:                                                   # the next input lies at a named distance from the last
-            def far(rest, last):
-                if not rest:
-                    yield ()
-                    return
-                for x in near if last is None else sorted({last + s * n for n in near for s in (1, -1)}):
-                    for tail in far(rest - 1, x):
-                        yield (x, *tail)
-            good = next(g for g in itertools.product(near, repeat=count) if not refuses(rows.run(name, rows.step(name, g, {}))[0], rows))
-            tries = itertools.chain(far(count, None), itertools.product(near, repeat=count), (
-                (*good[:n], x, *good[n + 1:]) for n in range(count) for x in marks.odd))
-        differs = lambda g: i in sieve.feed(((name, *g),), {i})
-        for given in tries:
-            if differs(given):
+        yield from ((x,) for x in itertools.chain(many, marks.odd, range(-1, 4 * marks.top + 1)))
+        return
+
+    def far(rest, last):
+        if not rest:
+            yield ()
+            return
+        for x in near if last is None else sorted({last + s * n for n in near for s in (1, -1)}):
+            for tail in far(rest - 1, x):
+                yield (x, *tail)
+    yield from far(count, None)
+    good = next((g for g in far(count, None) if not refuses(rows.run(name, rows.step(name, g, rows.start))[0], rows)), (1,) * count)
+    for i, j in itertools.combinations(range(count), 2):
+        for x, y in itertools.product(near, repeat=2):
+            yield (*good[:i], x, *good[i + 1:j], y, *good[j + 1:])
+    yield from ((*good[:n], x, *good[n + 1:]) for n in range(count) for x in marks.odd)
+
+
+def beside(sieve, i):
+    """An operation that keeps nothing: every kind of input. `prove` asks the rest, when the rows bound them."""
+    rows, (_, hole, code) = sieve.rows, sieve.wrong[i]
+    marks = Marks(rows, [code] if hole is not None else ())
+    for name in marks.names:
+        for given in around(rows, marks, name):
+            if i in sieve.feed(((name, *given),), {i}):
                 return 'told', ((name, *given),)
     return 'same', None
 
 
 def refuses(answer, rows):
-    return answer[0] == 'refuses' or answer[0] == 'Refusal'
+    return answer[0] in rows.refuse
 
 
 def bounds(rows, op):
@@ -607,7 +659,8 @@ def prove(rows, wrong, found, cores=None):
 # ---- the enclosure
 
 def _idle():
-    """Only what the agents leave over."""
+    """Only what the agents leave over. A stop is the parent's to answer."""
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
     try:
         os.sched_setscheduler(0, os.SCHED_IDLE, os.sched_param(0))
     except (AttributeError, OSError):
@@ -644,11 +697,16 @@ def _look(job):
     return look(*_shared, *job)
 
 
-def enclose(rows, wrong, cases=(), cores=None, tell=lambda state: None):
+class Stopped(Exception):
+    pass
+
+
+def enclose(rows, wrong, cases=(), cores=None, tell=lambda state: None, stop=lambda: False):
     """Build the runs that close the enclosure.
 
-    -> {'runs': [run], 'told': [the wrong versions each run tells apart], 'endings': {i: ending}, 'thrown', 'aims'}
-    tell(state) is called whenever the sieve changes, so that a search which is cut off leaves what it had."""
+    -> {'runs': [run], 'endings': {i: ending}, 'states': [a run to each kind of state], 'cases', 'thrown', 'aims'}
+    tell(state) is called whenever the sieve changes. When stop() says so the search ends with what it has: a wrong
+    version that is still alive is `open`."""
     global _shared
     sieve, marks = Sieve(rows, wrong), Marks(rows)
     runs, endings, thrown, aims = [], {}, 0, 0
@@ -658,11 +716,19 @@ def enclose(rows, wrong, cases=(), cores=None, tell=lambda state: None):
         sieve.alive -= dead
         runs.append(steps)
         endings.update(dict.fromkeys(dead, 'told'))
-        tell(dict(runs=len(runs), at=steps, alive=[wrong[i][0] for i in sorted(sieve.alive)]))
+        tell(dict(runs=len(runs), alive=[wrong[i][0] for i in sorted(sieve.alive)]))
+
+    def when(work):                                             # what a processor brings, unless it is stopped first
+        while not work.ready():
+            if stop():
+                raise Stopped
+            work.wait(.05)
+        return work.get()
     for steps in cases:
         strike(steps, sieve.feed(steps))
-    cores = cores or processors()
-    pool = multiprocessing.get_context('fork').Pool(cores, _idle) if sieve.alive else None
+    each = [i for i, (_, hole, _) in enumerate(wrong) if hole is not None]
+    states, cores = [], cores or processors()
+    pool = multiprocessing.get_context('fork').Pool(cores, _idle) if sieve.alive or each and rows.kept else None
     try:
         flying, number, before = deque(), 0, 2 * len(wrong)
         while sieve.alive and 2 * len(sieve.alive) < before:    # blind, as long as a tree halves what is left
@@ -670,15 +736,16 @@ def enclose(rows, wrong, cases=(), cores=None, tell=lambda state: None):
             while len(flying) < cores:
                 flying.append(pool.apply_async(_packet, ((number, sorted(sieve.alive)),)))
                 number += 1
-            for n, steps, dead in flying.popleft().get():       # in the trees' order, whoever was first
+            for n, steps, dead in when(flying.popleft()):       # in the trees' order, whoever was first
                 if dead & sieve.alive:
                     strike(steps, dead & sieve.alive)
             thrown += len(wrong)
         own, seen = {}, set()                                   # aimed: every kind of state once, all survivors on it
-        nodes = [((n, seed),) for n in marks.opens for seed in (1, 0, marks.top)] or [()] if rows.kept else []
-        while nodes and any(sieve.wrong[i][1] is not None for i in sieve.alive):
-            grown = {}
-            for told, reached, apart in pool.imap(_look, [([n], {*sieve.alive}) for n in sorted(nodes, key=repr)]):
+        nodes = [((n, seed),) for n in marks.opens for seed in (1, 0, marks.top)] or [()] if rows.kept and each else []
+        while nodes:
+            states, grown = states + sorted(nodes, key=repr), {}
+            for work in [pool.apply_async(_look, (([n], {*sieve.alive}),)) for n in sorted(nodes, key=repr)]:
+                told, reached, apart = when(work)
                 for i, steps in sorted(told.items()):
                     if i in sieve.alive:
                         strike(steps, sieve.feed(steps))
@@ -705,28 +772,41 @@ def enclose(rows, wrong, cases=(), cores=None, tell=lambda state: None):
             if i not in sieve.alive:                            # another one's test told it: thrown away
                 continue
             aims += 1
-            ending, steps = aimed.get()
+            ending, steps = when(aimed)
             if ending == 'told':
                 strike(steps, sieve.feed(steps))
             else:
                 endings[i] = ending
                 sieve.alive.discard(i)
+    except Stopped:
+        endings.update(dict.fromkeys(sieve.alive, 'open'))
     finally:
         if pool:
             pool.terminate()
             pool.join()
-    return dict(runs=runs, endings=endings, thrown=thrown, aims=aims, cases=len(cases))
+    return dict(runs=runs, endings=endings, states=states, thrown=thrown, aims=aims, cases=len(cases))
+
+
+def _shown(steps):
+    return _shared[0].feed(steps, _shared[1])
+
+
+def shown(rows, wrong, told, runs, cores=None):
+    """What each of these runs tells apart, among these wrong versions."""
+    global _shared
+    _shared = Sieve(rows, wrong), told
+    with multiprocessing.get_context('fork').Pool(cores or processors(), _idle) as pool:
+        return pool.map(_shown, runs)
 
 
 def trimmed(rows, wrong, found):
     """The runs without which some wrong version would pass, the rows' own cases always. Fewest told goes first."""
-    sieve = Sieve(rows, wrong)
     told = {i for i, e in found['endings'].items() if e == 'told'}
-    shown = [sieve.feed(steps, told) for steps in found['runs']]
-    keep, times = set(range(len(shown))), {i: sum(i in s for s in shown) for i in told}
-    for n in sorted(range(found['cases'], len(shown)), key=lambda n: (len(shown[n]), -len(found['runs'][n]), n)):
-        if all(times[i] > 1 for i in shown[n]):
+    tells = shown(rows, wrong, told, found['runs'])
+    keep, times = set(range(len(tells))), {i: sum(i in s for s in tells) for i in told}
+    for n in sorted(range(found['cases'], len(tells)), key=lambda n: (len(tells[n]), -len(found['runs'][n]), n)):
+        if all(times[i] > 1 for i in tells[n]):
             keep.discard(n)
-            for i in shown[n]:
+            for i in tells[n]:
                 times[i] -= 1
-    return [(found['runs'][n], shown[n]) for n in sorted(keep)]
+    return [(found['runs'][n], tells[n]) for n in sorted(keep)]
