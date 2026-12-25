@@ -201,7 +201,8 @@ def select(pieces, epoch):
 
 
 def root(pieces):
-    """The whole-product position: every rule and shared contract, not the per-epoch rows."""
+    """The whole-product position: every rule and shared contract, and the epoch table, which holds
+    the order in which the parts are handed to each other. Not the other per-epoch rows."""
     wanted = ('Port', 'Type', 'Consumer', 'Command', 'Quantity')
     start = [i for i, p in enumerate(pieces)
              if p['kind'] == 'rule' or (p['kind'] == 'row' and p['columns'][0] in wanted)]
@@ -209,7 +210,8 @@ def root(pieces):
         start += [i for i, p in enumerate(pieces) if p['kind'] in ('text', 'row')
                   and p.get('columns', [''])[0] != 'Epoch'
                   and any(x.search(p['section'].replace('-', ' ')) for x in (SHARED, WHOLE))]
-    return closure(pieces, start)
+    table = {i for i, p in enumerate(pieces) if p['kind'] == 'row' and p['columns'][0] == 'Epoch'}
+    return closure(pieces, start) | table       # as it stands: what its rows name is not pulled in
 
 
 def with_context(pieces, chosen):

@@ -362,9 +362,7 @@ def events(state, report, gate_notes):
     for i, failure in enumerate(state.get('gate_failures', [])):
         address = failure['address']
         control = clean_control(accepted, address, dirty)
-        kept = state.get('gate_repairs', {})
-        note = next((r['open']['notes'] for k, r in kept.items()
-                     if k.endswith('/' + address) and r.get('open')), gate_notes.get(address))
+        note = gate_notes.get(address)
         hashed = gate_bytes(state, address)
         edited = bool(failure.get('edited')) if hashed is None else hashed
         verdict = 'not PASS: ' + ', '.join(failure.get('gates') or [])
@@ -421,7 +419,7 @@ def followed(state, event):
     later = [h[1:4:2] for h in state.get('history', []) if lane_of(h[1]) == event['lane']
              and h[1] > (event['address'] or '')]
     return dict(later_steps_in_lane=later,
-                gate_repair_dispatched=ops.count('megistus.gate_repair'),
+                heals_dispatched=ops.count('horus.flash'),
                 test_runs_dispatched=ops.count('horus.run_suite'),
                 open_ticket_in_lane=[r['address'] for r in state.get('active', {}).values()
                                      if r.get('lane') == event['lane']])
@@ -469,11 +467,9 @@ def gate_accounts(state, lane, gate_notes):
     """(shown, left out): every gate's own account, passed or failed, this lane's first."""
     rows = [dict(address=a, verdict='PASS', actor=r.get('actor'), notes=r['notes'])
             for a, r in admitted_gates(state)]
-    kept = state.get('gate_repairs', {})
     for failure in state.get('gate_failures', []):
         address = failure['address']
-        note = next((r['open']['notes'] for k, r in kept.items()
-                     if k.endswith('/' + address) and r.get('open')), gate_notes.get(address))
+        note = gate_notes.get(address)
         if note:
             rows.append(dict(address=address, verdict='not PASS', actor=None, notes=note))
     rows.sort(key=lambda r: lane_of(r['address']) != lane)
@@ -552,8 +548,6 @@ def audit(o, ask=None, hashing=None):
             budget_seconds=o['budget'], returned=sorted(set(tickets) & set(o['returned'])),
             held=held.get(lane) and {k: held[lane].get(k)
                                      for k in ('address', 'reason', 'reconcile', 'ticket', 'active')},
-            gate_record={k: v for k, v in state.get('gate_repairs', {}).items()
-                         if lane and ('/' + lane + '/') in ('/' + k)},
             gate_edit_check=state.get('gate_edit_check'),
             admitted=(state.get('jobs') or {}).get(str(lane).partition('/')[0]),
             dispatches=[r for r in state.get('ledger', [])

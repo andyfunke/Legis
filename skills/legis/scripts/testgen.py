@@ -162,23 +162,18 @@ def numerals(text):
         float(n) for n in re.findall(r'\d+(?:\.\d+)?', text)}
 
 
-def holds(value, text, numbers):
-    """Whether one stated value is written somewhere in the test."""
+def holds(value, numbers):
+    """Whether the numbers of one stated value are written somewhere in the test. Words do not count:
+    a test may say "nonempty" by handing over an empty string."""
     if isinstance(value, (list, tuple)):
-        return all(holds(v, text, numbers) for v in value)
+        return all(holds(v, numbers) for v in value)
     if isinstance(value, dict):
-        return all(holds(v, text, numbers) for v in value.values())
+        return all(holds(v, numbers) for v in value.values())
     if value is None or isinstance(value, bool):
-        spelled = {None: ('none', 'null', 'undefined'), True: ('true', 'assert.ok'),
-                   False: ('false',)}[value]
-        return any(w in text.lower() for w in spelled)
+        return True
     if isinstance(value, (int, float)):
         return abs(float(value)) in numbers
-    flat = lambda t: re.sub(r'\s+', ' ', t).casefold().strip()
-    if not flat(str(value)) or flat(str(value)) in flat(text):
-        return True
-    wanted = numerals(str(value))       # "1950 cents" is written 1950
-    return bool(wanted) and wanted <= numbers
+    return numerals(str(value)) <= numbers       # "1950 cents" is written 1950
 
 
 def names(node):
@@ -207,17 +202,19 @@ def product_names(tree, local):
     return found
 
 
-def python_file(text, module, local):
-    """test id -> (test source, everything the test reaches, reaches the feature, checks, faults)."""
+def python_file(text, module, local, helpers=()):
+    """test id -> (test source, everything the test reaches, reaches the feature, checks, faults).
+    `helpers` are the texts of the suite's own support files: a test reaches through them."""
     tree = ast.parse(text)
-    product = product_names(tree, local)
-    functions = {n.name: n for n in ast.walk(tree)
-                 if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
-    constants = {}
-    for n in ast.walk(tree):
-        if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value is not None:
-            for name in stores(n):
-                constants.setdefault(name, []).append(n)
+    product, functions, constants = set(), {}, {}
+    for part in [*map(ast.parse, helpers), tree]:
+        product |= product_names(part, local)
+        functions.update({n.name: n for n in ast.walk(part) if isinstance(
+            n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))})
+        for n in ast.walk(part):
+            if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value is not None:
+                for name in stores(n):
+                    constants.setdefault(name, []).append(n)
     for cls in tree.body:
         if not isinstance(cls, ast.ClassDef):
             continue
@@ -235,7 +232,7 @@ def python_test(text, test, cls, setup, functions, constants, product):
         body = todo.pop()
         bodies.append(body)
         for x in names(body) | {a.attr for a in ast.walk(body) if isinstance(a, ast.Attribute)}:
-            if x in functions and x not in seen and not x.startswith('test'):
+            if x in functions and x not in seen and not x.startswith(('test', 'Test')):
                 seen.add(x)
                 todo.append(functions[x])
     used = set().union(*(names(b) for b in bodies))
@@ -358,7 +355,10 @@ def fixed(mask):
                 - {'true', 'false', 'null', 'undefined', 'x'})
 
 
-def typescript_file(text):
+def typescript_file(text, helpers=()):
+    """Like python_file. Names of the suite's own support files count as if they stood in this one."""
+    own = len(text)
+    text = '\n'.join([text, *helpers])
     mask, bare = masked(text)
     product, asserts, direct = set(), {'assert'}, {}
     for m in re.finditer(r'import\s+([^\'";]*?)\s+from\s+[\'"]([^\'"]+)[\'"]', text):
@@ -389,7 +389,7 @@ def typescript_file(text):
                 break
             end += 1
         helpers[m[1]] = (m.start(), end + 1)
-    for m in re.finditer(r'(?<![\w$.])(?:test|it)(\.skip|\.todo)?\(\s*([\'"`])', mask):
+    for m in re.finditer(r'(?<![\w$.])(?:test|it)(\.skip|\.todo)?\(\s*([\'"`])', mask[:own]):
         opened = mask.index('(', m.start())
         end = closing(mask, opened)
         quote = m.end() - 1
@@ -472,7 +472,12 @@ def code(suite, files):
     test without a sentence number, is turned back too, under its own name."""
     out, files = {}, sorted(map(str, files))
     root = folder(files)
-    local = {Path(f).stem for f in files}
+    local = {Path(f).stem for f in files} | {p.name for f in files for p in Path(f).parents
+                                             if root in p.parents}
+    helpers = {'.py': [], '.ts': []}
+    for f in map(Path, files):
+        if f.suffix in helpers and not is_test(f):
+            helpers[f.suffix].append(f.read_text(encoding='utf-8'))
 
     def judge(name, body, told, reach, present, absent, faults):
         number = number_of(name)
@@ -487,7 +492,7 @@ def code(suite, files):
             why.append('its name carries no sentence number from the list')
         else:
             numbers = numerals(told)
-            missing = [v for v in sentence['values'] if not holds(v, told, numbers)]
+            missing = [v for v in sentence['values'] if not holds(v, numbers)]
             if missing:
                 why.append('the test never mentions ' + ', '.join(json.dumps(v) for v in missing))
         if not reach:
@@ -507,9 +512,9 @@ def code(suite, files):
         try:
             if path.suffix == '.py':
                 module = '.'.join(path.relative_to(root).with_suffix('').parts)
-                rows = python_file(text, module, local)
+                rows = python_file(text, module, local, helpers['.py'])
             else:
-                rows = typescript_file(text)
+                rows = typescript_file(text, helpers['.ts'])
             for name, body, *rest in rows:
                 found = True
                 judge(name, body, *rest)

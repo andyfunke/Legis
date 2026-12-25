@@ -134,6 +134,11 @@ class Slices(unittest.TestCase):
         gaps = self.admit(SPEC.replace('| RB-02-painter | painted |\n', ''), required=['ghost'])['gaps']
         self.assertEqual(gaps, ['ghost: no epoch row in the specification', 'painter: no rubric row'])
 
+    def test_the_whole_app_gets_the_epoch_table_with_its_heading(self):
+        self.admit()
+        rows = [line for line in self.text('ROOT').splitlines() if line.startswith(('| Epoch |', '| painter |'))]
+        self.assertGreaterEqual(len(rows), 2)
+
     def test_an_edit_or_a_new_row_changes_no_key_and_only_the_epochs_that_use_it(self):
         def changed(a, b):
             return sorted(n for n in b['slices'] if a['slices'][n] != b['slices'][n])

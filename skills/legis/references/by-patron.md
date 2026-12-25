@@ -69,9 +69,9 @@ Sends each step to a worker with only its slice, takes the result back and route
 
 ### horus.heal `book:1002200d000000000000`
 
-- in finding `book:1002200d200100000000` from ariadne.audit.ruling `book:10022002200b00000000`
+- in finding `book:1002200d200100000000` from ariadne.audit.ruling `book:10022002200b00000000`, megistus.judge.notes `book:10022015200800000000`, horus.run_suite.red `book:1002200e200500000000`
 - in ruling `book:1002200d200200000000` from horus.audit_ruling.allowed `book:1002200b200200000000`
-- out revision `book:1002200d200300000000` to horus.dispatch.rail `book:1002200c200100000000`
+- out revision `book:1002200d200300000000` to horus.dispatch.rail `book:1002200c200100000000`, horus.run_suite.source `book:1002200e200200000000`
 
 ### horus.audit_ruling `book:1002200b000000000000`
 
@@ -171,27 +171,19 @@ Turns specification into tests and then code, and makes the six judgments, up an
 
 ### megistus.judge `book:10022015000000000000`
 
-- in claim `book:10022015200100000000` from jacquard.rubric.rows `book:10022010200200000000`, megistus.lower.code `book:10022016200300000000`, megistus.repair.changed `book:10022017200200000000`, horus
+- in claim `book:10022015200100000000` from jacquard.rubric.rows `book:10022010200200000000`, megistus.lower.code `book:10022016200300000000`, horus
 - out G1-necessity `book:10022015200200000000` to horus
 - out G2-sufficiency `book:10022015200300000000` to horus
 - out G3-discrimination `book:10022015200400000000` to horus
 - out G4-composition `book:10022015200500000000` to horus
 - out G5-reconstruction `book:10022015200600000000` to horus
 - out G6-closure `book:10022015200700000000` to horus
-- out notes `book:10022015200800000000` to megistus.repair.failure `book:10022017200100000000`
-
-### megistus.repair `book:10022017000000000000`
-
-- in failure `book:10022017200100000000` from megistus.judge.notes `book:10022015200800000000`
-- out changed `book:10022017200200000000` to megistus.judge.claim `book:10022015200100000000`
+- out notes `book:10022015200800000000` to horus.heal.finding `book:1002200d200100000000`
 
 Grammar that calls it:
 
 - loop-code `book:10012010000000000000`
-- loop-join `book:10012015000000000000`
 - loop-plan `book:1001200f000000000000`
-- loop-reader `book:10012014000000000000`
-- loop-repair `book:10012013000000000000`
 - loop-root `book:10012012000000000000`
 - loop-wire `book:10012011000000000000`
 - megistus ^ `book:10012006000000000000`
@@ -214,7 +206,7 @@ Rules on a stopped run: its state, first break, cause and approval point. Never 
 ### ariadne.audit `book:10022002000000000000`
 
 - in session `book:10022002200100000000` from horus
-- in report `book:10022002200200000000` from horus.run_suite.report `book:1002200e200400000000`, horus.spot_heal.status `book:1002200f200200000000`
+- in report `book:10022002200200000000` from horus.run_suite.report `book:1002200e200400000000`, horus.run_suite.red `book:1002200e200500000000`
 - in faults `book:10022002200300000000` from horus.run_suite.faults `book:1002200e200600000000`
 - in spec `book:10022002200400000000` from legis.admit.slice `book:10022012200300000000`
 - in ast `book:10022002200500000000` from horus
@@ -232,19 +224,11 @@ horus.run_suite is a script: runs every test into one central report.
 ### horus.run_suite `book:1002200e000000000000`
 
 - in tests `book:1002200e200100000000` from megistus.testgen.tests `book:10022018200300000000`
-- in source `book:1002200e200200000000` from horus.spot_heal.patched `book:1002200f200300000000`, megistus.lower.code `book:10022016200300000000`
+- in source `book:1002200e200200000000` from megistus.lower.code `book:10022016200300000000`, horus.heal.revision `book:1002200d200300000000`
 - in plan `book:1002200e200300000000` from host
 - out report `book:1002200e200400000000` to ariadne.audit.report `book:10022002200200000000`, owner
-- out red `book:1002200e200500000000` to horus.spot_heal.red `book:1002200f200100000000`
+- out red `book:1002200e200500000000` to horus.heal.finding `book:1002200d200100000000`, ariadne.audit.report `book:10022002200200000000`
 - out faults `book:1002200e200600000000` to ariadne.audit.faults `book:10022002200300000000`, owner
-
-horus.spot_heal is a script: repairs only the node a red test points at.
-
-### horus.spot_heal `book:1002200f000000000000`
-
-- in red `book:1002200f200100000000` from horus.run_suite.red `book:1002200e200500000000`
-- out status `book:1002200f200200000000` to ariadne.audit.report `book:10022002200200000000`
-- out patched `book:1002200f200300000000` to horus.run_suite.source `book:1002200e200200000000`
 
 examiner.independent is a role: a fresh examiner who built nothing.
 

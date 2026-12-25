@@ -1,8 +1,8 @@
 {
  "stages": [
   {"name": "Set up", "operators": ["chiron.install", "supergit.mint", "supergit.scan", "supergit.trace", "supergit.complete", "legis.admit", "legis.compile"]},
-  {"name": "Run", "operators": ["horus.dispatch", "ada.checkpoint", "horus.run_suite", "horus.spot_heal", "horus.heal", "horus.audit_ruling"]},
-  {"name": "Make", "operators": ["hecate.enumerate", "hecate.expand", "hecate.reduce", "hecate.up", "hecate.down", "jacquard.rubric", "megistus.testgen", "megistus.lower", "megistus.up", "megistus.down", "megistus.judge", "megistus.repair", "janus.compare"]},
+  {"name": "Run", "operators": ["horus.dispatch", "ada.checkpoint", "horus.run_suite", "horus.heal", "horus.audit_ruling"]},
+  {"name": "Make", "operators": ["hecate.enumerate", "hecate.expand", "hecate.reduce", "hecate.up", "hecate.down", "jacquard.rubric", "megistus.testgen", "megistus.lower", "megistus.up", "megistus.down", "megistus.judge", "janus.compare"]},
   {"name": "Watch and diagnose", "operators": ["ariadne.audit", "examiner.independent"]}
  ],
  "patrons": [
@@ -19,7 +19,6 @@
  ],
  "not_patrons": [
   {"operator": "horus.run_suite", "is": "a script: runs every test into one central report"},
-  {"operator": "horus.spot_heal", "is": "a script: repairs only the node a red test points at"},
   {"operator": "examiner.independent", "is": "a role: a fresh examiner who built nothing"}
  ]
 }

@@ -117,6 +117,23 @@ class Lowered(unittest.TestCase):
         head = self.head + '    def expect(self, minutes, cents):\n        self.assertEqual(fee(minutes), cents)\n\n'
         self.assertTrue(testgen.admitted(self.python('self.expect(390, 1950)', head=head)))
 
+    def reached(self, name, text, helper, more):
+        with tempfile.TemporaryDirectory() as temp:
+            for file, body in {name: text, helper: more}.items():
+                (Path(temp)/file).write_text(body)
+            return next(iter(testgen.code(suite(FEE), [Path(temp)/name, Path(temp)/helper]).values()))
+
+    def test_a_test_reaches_the_feature_through_its_own_support_file(self):
+        head = 'import unittest\nfrom support import Shop\n\n\nclass T(unittest.TestCase):\n    def test_p01_x(self):\n'
+        shop = 'class Shop:\n    def __init__(self):\n        self.take = {}\n\n    def price(self, m):\n        return {}(m)\n'
+        body = head + '        self.assertEqual(Shop().price(390), 1950)\n'
+        self.assertTrue(testgen.admitted(self.reached('test_fee.py', body, 'support.py',
+                                                      'from parking.fee import fee\n\n\n' + shop.replace('{}', 'fee'))))
+        self.red(self.reached('test_fee.py', body, 'support.py', shop.replace('{}', 'int')), 'never uses the feature')
+
+    def test_words_of_the_sentence_need_not_be_in_the_test(self):
+        self.assertTrue(testgen.admitted(self.python('self.assertEqual(fee(390), 1950)', values=['nonempty', 'FeePort', 1950])))
+
     def test_a_file_that_does_not_parse_and_one_without_a_test(self):
         self.red(self.run_code('test_fee.py', 'def (')['test_fee.py'], 'does not parse')
         self.green(self.run_code('test_fee.py', 'x = 1\n')['test_fee.py'], 'holds no test')
@@ -135,6 +152,7 @@ class TypeScript(Lowered):
     python = None
     test_a_working_test_is_admitted_with_the_name_the_report_uses = None
     test_a_check_in_a_helper_counts = None
+    test_words_of_the_sentence_need_not_be_in_the_test = None
     test_a_file_that_does_not_parse_and_one_without_a_test = None
 
     def test_a_working_test_is_admitted(self):
@@ -142,6 +160,13 @@ class TypeScript(Lowered):
         self.assertTrue(testgen.admitted(self.ts('assert.equal(await fee(LONG), 1_950);')))
         head = self.head + 'function expect(m: number, c: number) {\n  assert.equal(fee(m), c);\n}\n'
         self.assertTrue(testgen.admitted(self.ts('expect(390, 1950);', head=head)))
+
+    def test_a_test_reaches_the_feature_through_its_own_support_file(self):
+        text = ("import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { price } from './support.ts';\n"
+                "test('P01 long visit', async () => { assert.equal(price(390), 1950); });\n")
+        helper = "import { fee } from '../src/fee/index.ts';\nexport function price(m: number) {\n  return fee(m);\n}\n"
+        self.assertTrue(testgen.admitted(self.reached('fee.test.ts', text, 'support.ts', helper)))
+        self.red(self.reached('fee.test.ts', text, 'support.ts', helper.replace('return fee(m)', 'return m')), 'never uses the feature')
 
     def test_a_test_carries_a_number_from_the_list(self):
         self.red(self.ts('assert.equal(fee(390), 1950);', title='long visit'), 'no sentence number')
