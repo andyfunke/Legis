@@ -172,6 +172,10 @@
       "recipient": "trismegistus",
       "output": "row_cases"
     },
+    "megistus.screens": {
+      "recipient": "trismegistus",
+      "output": "screen_rows"
+    },
     "legis.ask": {
       "recipient": "bound runner",
       "output": "row_questions"
@@ -390,7 +394,7 @@
     "purpose": "Steps beside the rail for what rows settle. Horus hands out the job and runs the checks, Archimedes says whether one answer fits, an engine writes it. One that fails or is switched off leaves its part of the rail as it was",
     "rows": {
       "before": "Testgen",
-      "steps": "legis.holes hecate.sentences megistus.rules megistus.cases legis.ask megistus.answers legis.rows",
+      "steps": "legis.holes hecate.sentences megistus.rules megistus.cases megistus.screens legis.ask megistus.answers legis.rows",
       "otherwise": "the English Testgen writes the suite"
     },
     "code": {

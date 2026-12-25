@@ -1081,6 +1081,11 @@
    "reply": {},
    "contracts": []
   },
+  "megistus.screens": {
+   "instruction": "Lower the sentences about what an operation shows to the rows of its screen, in the form your task gives. A program writes the code from them. A look that no sentence settles is your free choice. Reply `value` in the shape your task shows.",
+   "reply": {},
+   "contracts": []
+  },
   "legis.ask": {
    "instruction": "Read both halves of the rows together and list the inputs on which a wrong rule would show. Reply `value`: the reference of the questions. No worker is used.",
    "reply": {

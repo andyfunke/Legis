@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import declarants
 from contracts_gen import parse, split_top
 
+RULE = re.compile(r'(?m)^(?:[A-Z]{1,4}-)?R\d+ • .*$')
 ENDINGS = {'.py': 'python', '.ts': 'typescript', '.tsx': 'typescript', '.html': 'html'}
 
 
@@ -43,8 +44,9 @@ def operations(cell):
 
 
 def together(text, rows=''):
-    """The spec with the frozen rows, which answer for their own sentences and not for the spec's."""
-    return text if not rows else re.sub(r'(?m)^(?:[A-Z]{1,4}-)?R\d+ • .*$', '', text) + '\n' + rows
+    """The spec with the frozen rows, which answer for their own sentences and not for the spec's. Rows that only draw have no
+    sentences of their own, and the spec's stay."""
+    return text + '\n' + rows if not RULE.search(rows) else RULE.sub('', text) + '\n' + rows
 
 
 def before(text, names):
@@ -108,7 +110,8 @@ def settle(text, rows=''):
         for op, args, gives in given:
             here = dict(name=op, args=[list(a) for a in args], gives=gives)
             twins = [[who, o] for who, ops in near.items() if who in made for o, theirs, answer in
-                     ports[who] if o in ops and ([t for _, t in theirs], answer) == ([t for _, t in args], gives)]
+                     ports[who] if o in ops and ([t for _, t in theirs], answer) == ([t for _, t in args], gives)
+                     and 'Element' not in [t for _, t in args]]      # what draws is no look-alike of another that draws
             same = [t for t in twins if t[1] == op]
             if op in done:
                 here.update(by='row', rows=list(dict.fromkeys(
