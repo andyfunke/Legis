@@ -19,10 +19,13 @@ def _names(value):
     return sorted(set(value or ()))
 
 
-def resolve(rows, mechanical=None, english=None):
+def resolve(rows, mechanical=None, english=None, enabled=True):
+    """enabled=False is the Constellation-only method: English alone, exactly as without this switch."""
     mech = dict(mechanical or {})
-    kept = _names(mech.get('kept'))
+    kept = _names(mech.get('kept')) if enabled else []
     writers = {name: 'mechanical' for name in kept}
+    if not enabled:
+        return _english(english, [], 'mechanical Testgen turned off', writers, [])
     if not rows:
         return _english(english, [], 'no Jacquard rows for this scope', writers, [])
     if mechanical is None or mech.get('error'):

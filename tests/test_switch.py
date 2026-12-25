@@ -43,6 +43,13 @@ class Switch(unittest.TestCase):
     def test_no_case_is_a_sign_of_trouble(self):
         self.assertEqual(switch.resolve(True, {'cases': 0})['route'], 'english')
 
+    def test_turned_off_is_english_alone_whatever_the_rows_and_the_mechanical_run_say(self):
+        mech = {'cases': 3, 'cut': [], 'rejected': [], 'kept': ['t_a']}
+        r = switch.resolve(True, mech, {'kept': ['p01']}, enabled=False)
+        self.assertEqual((r['route'], r['missing']), ('english', 'all'))
+        self.assertEqual(r['writers'], {'p01': 'english'})
+        self.assertIn('turned off', r['why'])
+
 
 if __name__ == '__main__':
     unittest.main()
