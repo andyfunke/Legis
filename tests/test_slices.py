@@ -146,7 +146,7 @@ class Slices(unittest.TestCase):
         self.assertTrue(set(a['out']) < set(c['out']), 'a row put before others moved a key')
         self.assertEqual(changed(a, c), ['ROOT'])
 
-    def test_a_key_numbered_elsewhere_gets_its_name_in_the_one_table(self):
+    def test_a_name_is_numbered_once_in_the_one_table(self):
         store = Store(self.dir/'n')
         path = store.place(store.place(store.top('toy'), 'epoch', 'maker'), 'file', 'm.py')
         for name in ('make', 'make 2', 'make'):
