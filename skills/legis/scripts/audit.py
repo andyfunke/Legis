@@ -6,7 +6,7 @@ file. A green, finished run and a live one need no record and no worker.
 usage: audit.py --out DIR [--session DIR] [--report report.json] [--previous report.json]
                 [--manifest manifest.json] [--subject EPOCH] [--heartbeat beats.json] [--now S]
                 [--budget S] [--replies DIR --consumed DIR] [--env BEFORE AFTER]
-                [--all] [--doctrine SKILL.md] [--slices STORE] [--spec SLICE ...]
+                [--all] [--doctrine SKILL.md] [--spec SLICE ...]
                 [--asked-before] [--gate-notes notes.json] [--canaries records.json] [--asked TEXT] [--ask CMD | --reply FILE]
                 [--packet FILE]
 
@@ -15,8 +15,8 @@ and nothing else. --gate-notes is {gate address: the judge's stored reply notes}
 that did not keep them. A host that runs workers its own way writes the packet with --packet and
 passes the answer back with --reply. --heartbeat is {ticket: last progress, epoch seconds}.
 
-The worker gets the keyed specification slice of the stopped epoch (--slices, the store
-slices.py admit wrote; a Horus session names its own) and the contracts generated from it. With
+The worker gets the keyed specification slice of the stopped epoch from the session's
+own AST, and the contracts generated from it. With
 no slice it is not offered Spec Hole. Every ruling names a next action and who receives it.
 
 Her case is walked by hash from the stopped step back to the specification, over the AST nodes
@@ -73,7 +73,7 @@ class Witnesses:
         text = json.dumps(fact, sort_keys=True, default=str)
         item = dict(id=f'W{len(self.rows) + 1}', kind=kind, name=name, fact=fact)
         if self.hashing:
-            item['key'] = (self.hashing.mint('ariadne', 'witness', keys.slug(f'{kind}-{name}'))['key']
+            item['key'] = (self.hashing.child(self.hashing.top('ariadne'), 'piece', len(self.rows) + 1)
                            + '@' + self.hashing.revision(dict(text=text)))
         else:
             item['key'] = f'{kind}-{keys.slug(name)}@{digest(text.encode())}'
@@ -465,18 +465,15 @@ def contracts(text):
 
 def keyed_slice(o, state, epoch):
     """(text, problem): the keyed pieces this epoch reaches, the same the run was handed."""
-    store = o.get('slices') or state.get('slice_store')
-    if not store:
-        return None, 'no slice store was given'
+    top = (state.get('ast') or {}).get('spec')
+    if not o.get('session') or not top:
+        return None, 'no session with a specification was given'
     try:
         import slices
-        refs, text = slices.packet(store, epoch or 'ROOT')
+        found = slices.packet(keys.Store(Path(o['session'])/'ast'), epoch or 'ROOT', top)[1]
     except (LookupError, OSError, ValueError) as error:
         return None, f'the slice did not resolve: {error}'
-    used = (state.get('slices') or {}).get(epoch or 'ROOT')
-    if used and set(used) != set(refs):
-        return None, 'the store holds another revision of the slice than the run used'
-    return text, None
+    return slices.joined(found), None
 
 
 def gate_accounts(state, lane, gate_notes):
@@ -1110,13 +1107,13 @@ def options(args):
     earlier = sorted(out.glob('history/report-*.json'), key=lambda p: p.stat().st_mtime)
     report_ = args.report or (out/'report.json' if (out/'report.json').is_file() else None)
     previous = args.previous or (earlier[-1] if earlier else None)
-    return dict(nodes=read_nodes(session, state),
+    return dict(session=session, nodes=read_nodes(session, state),
                 registry=registry(session) if session else None, state=state, gate_notes=load(args.gate_notes), report=load(report_), previous=load(previous),
                 manifest=load(args.manifest), subject=args.subject,
                 beats=load(args.heartbeat) or {}, now=args.now or time.time(), budget=args.budget,
                 returned=returned, unconsumed=unconsumed,
                 env=[load(p) for p in args.env] if args.env else None,
-                doctrine=args.doctrine, spec=args.spec, slices=args.slices, asked=args.asked,
+                doctrine=args.doctrine, spec=args.spec, asked=args.asked,
                 asked_before=args.asked_before,
                 reply=load(args.reply), canaries=load(args.canaries) if args.canaries else None,
                 changed=args.changed, modules=args.modules)
@@ -1128,7 +1125,7 @@ def main(argv=None):
     p.add_argument('--out', required=True)
     for name in ('--session', '--report', '--previous', '--manifest', '--subject', '--heartbeat',
                  '--replies', '--consumed', '--doctrine', '--asked', '--ask', '--reply',
-                 '--packet', '--canaries', '--gate-notes', '--slices'):
+                 '--packet', '--canaries', '--gate-notes'):
         p.add_argument(name)
     p.add_argument('--asked-before', action='store_true')
     p.add_argument('--all', action='store_true', help='one ruling for each distinct stall')

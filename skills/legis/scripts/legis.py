@@ -65,14 +65,23 @@ def compile_rail(manifest):
     sets = {"EACH_CARD": ["card:" + c for c in cards],
             "EACH_EDGE": ["edge:" + e for e in edge_ids]}
     jobs, built, follows = {}, {}, {}
+
+    def own(track, label, i):
+        """What a following job's lane waits for in the followed job: the lane of its own scope,
+        and for a handoff the lanes of both its epochs."""
+        if "follows" not in track or label not in sets:
+            return []
+        before = built[track["follows"]]
+        if label == "EACH_EDGE":
+            return [before["EACH_CARD"][cards.index(edges[i][end])] for end in ("from", "to")]
+        return [before[label][i]]
+
     for name, track in book["Execution"].items():
         jobs[name] = track["after"]
         ends = {}
         for label, program, *wait in track["lanes"]:
             deps = [address for p in wait for address in ends[p]]
-            # A following job's lane waits for its own scope's lane in the followed job.
-            own = built[track["follows"]][label] if "follows" in track and label in sets else None
-            ends[label] = [lane(name, scope, program, deps + ([own[i]] if own else []))
+            ends[label] = [lane(name, scope, program, deps + own(track, label, i))
                            for i, scope in enumerate(sets.get(label, [label]))] or deps
         built[name] = ends
         if "follows" in track:

@@ -32,8 +32,8 @@ class Box(unittest.TestCase):
     def feature(self, language, bug=False, mark=True):
         source, tests = flow_samples.write(self.dir/language, language, bug)
         if mark:
-            for path in source.iterdir():
-                flow.relay(path)
+            for n, path in enumerate(sorted(source.iterdir()), 1):
+                flow.relay(path, f'f{n:03x}')
         spec = self.dir/language/'spec.md'
         spec.write_text(flow_samples.SPEC)
         return dict(features=[dict(name='cart', source=[str(source)], tests=str(tests),
@@ -149,7 +149,7 @@ class Box(unittest.TestCase):
         source.mkdir()
         (source/'a.ts').write_text('export function outer() {\n  function inner() {\n    return 1;\n'
                                    '  }\n  return inner();\n}\n')
-        marked = {p['function'] for p in flow.relay(source/'a.ts')[0]}
+        marked = {p['function'] for p in flow.relay(source/'a.ts', 'f001')[0]}
         seen = flow.fingerprints(dict(features=[dict(name='x', source=[str(source)])]))
         self.assertEqual({name.split('::')[1] for name in seen}, marked)
 
@@ -193,7 +193,7 @@ class Box(unittest.TestCase):
     def test_markers_are_not_a_change_of_code(self):
         source, _ = flow_samples.write(self.dir/'x', 'py')
         before = tombstone.nodes(source), tombstone.tree_revision(source)
-        flow.relay(source/'cart.py')
+        flow.relay(source/'cart.py', 'f001')
         self.assertEqual((tombstone.nodes(source), tombstone.tree_revision(source)), before)
 
     def test_a_healed_file_stays_marked_and_keeps_its_keys(self):

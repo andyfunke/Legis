@@ -6,269 +6,269 @@ Names and keys only. Read an entry with `book.py cut book.md KEY`.
 
 Installs the constellation and checks every Patron is the pinned version before anything runs.
 
-### chiron.install `book:e535bf3668fcd711b25b`
+### chiron.install `book:10022004000000000000`
 
-- in package `book:de21622bc15699bec055` from owner
-- out universe `book:898a181fc4d2c8df8bd7` to horus.dispatch.universe `book:cd022c59c2cbc374a1fd`
+- in package `book:10022004200100000000` from owner
+- out universe `book:10022004200200000000` to horus.dispatch.universe `book:1002200c200200000000`
 
 ## Supergit
 
 Gives each piece a stable key and a content hash so it can be found, traced and checked.
 
-### supergit.mint `book:24153d7e430e5dbb6a3f`
+### supergit.mint `book:1002201c000000000000`
 
-- in tuple `book:43e8fed94995b2265659` from host
-- in payload `book:528c37c036b7b3baff30` from host
-- out ref `book:42b984e28d7ab60b8679` to host
+- in tuple `book:1002201c200100000000` from host
+- in payload `book:1002201c200200000000` from host
+- out ref `book:1002201c200300000000` to host
 
-### supergit.scan `book:b69c83c9ef2f1eaaef14`
+### supergit.scan `book:1002201d000000000000`
 
-- in inputs `book:b4282e0f4f783219d2a8` from owner, host
-- out epoch `book:5e20975e3ad79c2f9115` to supergit.trace.epoch `book:d08386cdb9bd82f04c8c`
+- in inputs `book:1002201d200100000000` from owner, host
+- out epoch `book:1002201d200200000000` to supergit.trace.epoch `book:1002201e200100000000`
 
-### supergit.trace `book:7720eeb68dd2482d5040`
+### supergit.trace `book:1002201e000000000000`
 
-- in epoch `book:d08386cdb9bd82f04c8c` from supergit.scan.epoch `book:5e20975e3ad79c2f9115`
-- out nodes `book:0b0ab5e23e0f98004f59` to owner
+- in epoch `book:1002201e200100000000` from supergit.scan.epoch `book:1002201d200200000000`
+- out nodes `book:1002201e200200000000` to owner
 
-### supergit.complete `book:b5d37e3ca83026f38368`
+### supergit.complete `book:1002201b000000000000`
 
-- in contract `book:9d0b7f344374e73eaec0` from owner, host
-- out commit `book:928546c031eafdb2cf12` to owner
+- in contract `book:1002201b200100000000` from owner, host
+- out commit `book:1002201b200200000000` to owner
 
 ## Legis
 
 Splits the specification into slices and compiles the ordered steps. Shared scripts live here.
 
-### legis.admit `book:be6abc6daa58c4520883`
+### legis.admit `book:10022012000000000000`
 
-- in spec `book:ab10d313b791f33a2976` from owner
-- in cite `book:9853eda9bf987c5aaf6f` from owner
-- out slice `book:680de1a776c86fe8a015` to ariadne.audit.spec `book:e6142d936da231497172`, hecate.enumerate.slice `book:1dff2e5be18b1077ff13`, horus.dispatch.packets `book:5280f2c957c140792e66`, megistus.lower.slice `book:f3ddb22bcbf16f9390a8`, megistus.testgen.slice `book:b6bdd3ab4976a85ea9a0`
-- out gaps `book:2f2f72a4dabee1dd2802` to owner
+- in spec `book:10022012200100000000` from owner
+- in cite `book:10022012200200000000` from owner
+- out slice `book:10022012200300000000` to ariadne.audit.spec `book:10022002200400000000`, hecate.enumerate.slice `book:10022007200100000000`, horus.dispatch.packets `book:1002200c200300000000`, megistus.lower.slice `book:10022016200100000000`, megistus.testgen.slice `book:10022018200100000000`
+- out gaps `book:10022012200400000000` to owner
 
-### legis.compile `book:b6d835f96f4a21ba70bf`
+### legis.compile `book:10022013000000000000`
 
-- in manifest `book:2e38b6772ad6adee0201` from host
-- in book `book:8e0ff9c954b283183f33` from owner
-- out rail `book:862ea79998843fd6670c` to horus.dispatch.rail `book:c0bf51404600e531d293`
+- in manifest `book:10022013200100000000` from host
+- in book `book:10022013200200000000` from owner
+- out rail `book:10022013200300000000` to horus.dispatch.rail `book:1002200c200100000000`
 
 ## Horus
 
 Sends each step to a worker with only its slice, takes the result back and routes repairs to the owner.
 
-### horus.dispatch `book:f50af43fb34dbb598269`
+### horus.dispatch `book:1002200c000000000000`
 
-- in rail `book:c0bf51404600e531d293` from horus.heal.revision `book:617a1b96c75d29fc4f29`, legis.compile.rail `book:862ea79998843fd6670c`
-- in universe `book:cd022c59c2cbc374a1fd` from chiron.install.universe `book:898a181fc4d2c8df8bd7`
-- in packets `book:5280f2c957c140792e66` from legis.admit.slice `book:680de1a776c86fe8a015`
-- in decision `book:f8812ece2e2d0c42f3b1` from ada.checkpoint.decision `book:9b01837d776628bd631a`
-- out frame `book:dabff26df02e241b6dfe` to ada.checkpoint.instruction `book:b00559162a7346b53284`, canary.observe.placement `book:983ba79b09f50ba71d2b`
-- out keys `book:bdfe360e83b2821eeb0e` to host
-- out note `book:6f1349d5bd9fc3ab3494` to owner
+- in rail `book:1002200c200100000000` from horus.heal.revision `book:1002200d200300000000`, legis.compile.rail `book:10022013200300000000`
+- in universe `book:1002200c200200000000` from chiron.install.universe `book:10022004200200000000`
+- in packets `book:1002200c200300000000` from legis.admit.slice `book:10022012200300000000`
+- in decision `book:1002200c200400000000` from ada.checkpoint.decision `book:10022001200300000000`
+- out frame `book:1002200c200500000000` to ada.checkpoint.instruction `book:10022001200100000000`, canary.observe.placement `book:10022003200100000000`
+- out keys `book:1002200c200600000000` to host
+- out note `book:1002200c200700000000` to owner
 
-### horus.heal `book:18e434840fa8b3fa0034`
+### horus.heal `book:1002200d000000000000`
 
-- in finding `book:cef1e5bcd7327c3104c0` from reaper.inquire.finding `book:278bad2183e13a12fb32`
-- in ruling `book:e59440c212ea1f58e746` from horus.audit_ruling.allowed `book:b0329ae75e97c97b11a9`
-- out revision `book:617a1b96c75d29fc4f29` to horus.dispatch.rail `book:c0bf51404600e531d293`
+- in finding `book:1002200d200100000000` from reaper.inquire.finding `book:1002201a200300000000`
+- in ruling `book:1002200d200200000000` from horus.audit_ruling.allowed `book:1002200b200200000000`
+- out revision `book:1002200d200300000000` to horus.dispatch.rail `book:1002200c200100000000`
 
-### horus.audit_ruling `book:cb5fc96d25766fe420d9`
+### horus.audit_ruling `book:1002200b000000000000`
 
-- in record `book:c3a191f1ab96f0b5132b` from ariadne.audit.ruling `book:24205ae40319f117ce90`
-- out allowed `book:b0329ae75e97c97b11a9` to horus.heal.ruling `book:e59440c212ea1f58e746`
-- out mail `book:8ec3649af03abb9829a6` to owner, host
+- in record `book:1002200b200100000000` from ariadne.audit.ruling `book:10022002200b00000000`
+- out allowed `book:1002200b200200000000` to horus.heal.ruling `book:1002200d200200000000`
+- out mail `book:1002200b200300000000` to owner, host
 
 ## Lovelace
 
 Picks the one next move when a step settles or is held.
 
-### ada.checkpoint `book:7b9d743a4b6528ba6ccd`
+### ada.checkpoint `book:10022001000000000000`
 
-- in instruction `book:b00559162a7346b53284` from horus.dispatch.frame `book:dabff26df02e241b6dfe`
-- in evidence `book:706c4e90bbe55d795628` from canary.observe.matrix `book:e3d79ebe4bd4f90b0ae3`, jacquard.rubric.rows `book:e8acdecea890beb5c670`, reaper.inquire.finding `book:278bad2183e13a12fb32`
-- out decision `book:9b01837d776628bd631a` to horus.dispatch.decision `book:f8812ece2e2d0c42f3b1`
+- in instruction `book:10022001200100000000` from horus.dispatch.frame `book:1002200c200500000000`
+- in evidence `book:10022001200200000000` from canary.observe.matrix `book:10022003200300000000`, jacquard.rubric.rows `book:10022010200200000000`, reaper.inquire.finding `book:1002201a200300000000`
+- out decision `book:10022001200300000000` to horus.dispatch.decision `book:1002200c200400000000`
 
 ## Hecate
 
 Enumerates: expands to what should be there and reduces what should not. In a build she only lists test cases.
 
-### hecate.enumerate `book:90fa1d8068984cc81097`
+### hecate.enumerate `book:10022007000000000000`
 
-- in slice `book:1dff2e5be18b1077ff13` from legis.admit.slice `book:680de1a776c86fe8a015`
-- out case_list `book:967e6b51a5a1d4c92743` to megistus.testgen.case_list `book:f6fc5af80b8c5b8fc452`
+- in slice `book:10022007200100000000` from legis.admit.slice `book:10022012200300000000`
+- out case_list `book:10022007200200000000` to megistus.testgen.case_list `book:10022018200200000000`
 
-### hecate.expand `book:f9b514a7b15363016569`
+### hecate.expand `book:10022008000000000000`
 
-- in charter `book:a9d2cd35c7f3fc2d4f6a` from owner
-- in artifact `book:b5517a58bf971efbeb34` from owner
-- out artifact `book:529c1ac7c75ab43592ce` to owner
-- out outcome `book:ade19ae7f70044f3469e` to owner
-- out ledger `book:f5e3cbeef82f685a586f` to owner
+- in charter `book:10022008200100000000` from owner
+- in artifact `book:10022008200200000000` from owner
+- out artifact `book:10022008200300000000` to owner
+- out outcome `book:10022008200400000000` to owner
+- out ledger `book:10022008200500000000` to owner
 
-### hecate.reduce `book:13e1f56a995b1c71ab50`
+### hecate.reduce `book:10022009000000000000`
 
-- in artifact `book:dcb62551c0691c70866d` from owner
-- in preservation `book:5bb806cd165d4bb3f821` from owner
-- in authorization `book:980faa21d7869dc7e6be` from owner
-- out candidate `book:fd75a387fd4ce338acc5` to owner
+- in artifact `book:10022009200100000000` from owner
+- in preservation `book:10022009200200000000` from owner
+- in authorization `book:10022009200300000000` from owner
+- out candidate `book:10022009200400000000` to owner
 
-### hecate.up `book:09638795531a53f45e47`
+### hecate.up `book:1002200a000000000000`
 
-- in artifact `book:acaa1f79dd15649fe128` from owner
-- out result `book:cf2ad68f2b6924f732f0` to owner
+- in artifact `book:1002200a200100000000` from owner
+- out result `book:1002200a200200000000` to owner
 
-### hecate.down `book:8fc28b42e09b6c9a149b`
+### hecate.down `book:10022006000000000000`
 
-- in artifact `book:3361226bd889d2e39dbe` from owner
-- out result `book:fc71ff202051b3fbef9c` to owner
+- in artifact `book:10022006200100000000` from owner
+- out result `book:10022006200200000000` to owner
 
 Grammar that calls it:
 
-- hecate-build `book:c2963bb4abc8a7e7ed49`
-- hecate-default `book:795f81fd2bde5a1cae77`
-- hecate-reduce `book:257dda69abece4956a93`
-- triple hecate ^ `book:07ff3f6eb7aa85bd5c29`
-- triple hecate expand `book:e0659d2657c286542f0f`
-- triple hecate reduce `book:c9363ed5e56fed573683`
-- triple hecate v `book:74392f1f19d2ff413680`
+- hecate-build `book:10012003000000000000`
+- hecate-default `book:10012001000000000000`
+- hecate-reduce `book:10012002000000000000`
+- triple hecate ^ `book:10012008000000000000`
+- triple hecate expand `book:1001200a000000000000`
+- triple hecate reduce `book:1001200b000000000000`
+- triple hecate v `book:10012009000000000000`
 
 ## Jacquard
 
 States what would count as the promise being kept, before anyone builds it.
 
-### jacquard.rubric `book:a314175e9aa899c91298`
+### jacquard.rubric `book:10022010000000000000`
 
-- in commission `book:08df65402d3999298838` from owner
-- out rows `book:e8acdecea890beb5c670` to ada.checkpoint.evidence `book:706c4e90bbe55d795628`, megistus.judge.claim `book:967c1efb53da38762a1d`
+- in commission `book:10022010200100000000` from owner
+- out rows `book:10022010200200000000` to ada.checkpoint.evidence `book:10022001200200000000`, megistus.judge.claim `book:10022015200100000000`
 
 ## Megistus
 
 Turns specification into tests and then code, and makes the six judgments, up and down.
 
-### megistus.testgen `book:8697fc240dc77076d070`
+### megistus.testgen `book:10022018000000000000`
 
-- in slice `book:b6bdd3ab4976a85ea9a0` from legis.admit.slice `book:680de1a776c86fe8a015`
-- in case_list `book:f6fc5af80b8c5b8fc452` from hecate.enumerate.case_list `book:967e6b51a5a1d4c92743`
-- out tests `book:9d2fcfbca91fa13f0ccb` to horus.run_suite.tests `book:352f4b4dea97eeeb05a4`, megistus.lower.tests `book:1334d7dfecb42eb82ede`
+- in slice `book:10022018200100000000` from legis.admit.slice `book:10022012200300000000`
+- in case_list `book:10022018200200000000` from hecate.enumerate.case_list `book:10022007200200000000`
+- out tests `book:10022018200300000000` to horus.run_suite.tests `book:1002200e200100000000`, megistus.lower.tests `book:10022016200200000000`
 
-### megistus.lower `book:9aa9db20a0921e052af1`
+### megistus.lower `book:10022016000000000000`
 
-- in slice `book:f3ddb22bcbf16f9390a8` from legis.admit.slice `book:680de1a776c86fe8a015`
-- in tests `book:1334d7dfecb42eb82ede` from megistus.testgen.tests `book:9d2fcfbca91fa13f0ccb`
-- out code `book:940a3337b77266ebb4c5` to horus.run_suite.source `book:1a81c2c3fde26777ebce`, megistus.judge.claim `book:967c1efb53da38762a1d`, megistus.up.claim `book:0009f5d0a35a07002891`
+- in slice `book:10022016200100000000` from legis.admit.slice `book:10022012200300000000`
+- in tests `book:10022016200200000000` from megistus.testgen.tests `book:10022018200300000000`
+- out code `book:10022016200300000000` to horus.run_suite.source `book:1002200e200200000000`, megistus.judge.claim `book:10022015200100000000`, megistus.up.claim `book:10022019200100000000`
 
-### megistus.up `book:5aabac24623172b52359`
+### megistus.up `book:10022019000000000000`
 
-- in claim `book:0009f5d0a35a07002891` from megistus.down.correction `book:d38cb34f3f44431fc325`, megistus.lower.code `book:940a3337b77266ebb4c5`
-- out counterexample `book:006c8473ecaa36f68c17` to megistus.down.counterexample `book:bfe7028cb8a719c3a427`
-- out support `book:0bf0e527c68ae2439813` to owner
+- in claim `book:10022019200100000000` from megistus.down.correction `book:10022014200200000000`, megistus.lower.code `book:10022016200300000000`
+- out counterexample `book:10022019200200000000` to megistus.down.counterexample `book:10022014200100000000`
+- out support `book:10022019200300000000` to owner
 
-### megistus.down `book:eb6a3b62cdbc79b3dcc0`
+### megistus.down `book:10022014000000000000`
 
-- in counterexample `book:bfe7028cb8a719c3a427` from megistus.up.counterexample `book:006c8473ecaa36f68c17`
-- out correction `book:d38cb34f3f44431fc325` to megistus.up.claim `book:0009f5d0a35a07002891`
+- in counterexample `book:10022014200100000000` from megistus.up.counterexample `book:10022019200200000000`
+- out correction `book:10022014200200000000` to megistus.up.claim `book:10022019200100000000`
 
-### megistus.judge `book:1bcd58729e26735c6a5b`
+### megistus.judge `book:10022015000000000000`
 
-- in claim `book:967c1efb53da38762a1d` from jacquard.rubric.rows `book:e8acdecea890beb5c670`, megistus.lower.code `book:940a3337b77266ebb4c5`, megistus.repair.changed `book:c817bd4adb1184342003`, horus
-- out G1-necessity `book:0380d04ccb171c464366` to horus
-- out G2-sufficiency `book:66b5e983704fe98c7672` to horus
-- out G3-discrimination `book:97269af4502f195044ab` to horus
-- out G4-composition `book:b70c42b79e8ba0536df4` to horus
-- out G5-reconstruction `book:936c22d506db7a12167b` to horus
-- out G6-closure `book:ede7c54b9b373e2acf84` to horus
-- out notes `book:12369d356d966e2beae9` to megistus.repair.failure `book:22236445928bb9b8dd52`
+- in claim `book:10022015200100000000` from jacquard.rubric.rows `book:10022010200200000000`, megistus.lower.code `book:10022016200300000000`, megistus.repair.changed `book:10022017200200000000`, horus
+- out G1-necessity `book:10022015200200000000` to horus
+- out G2-sufficiency `book:10022015200300000000` to horus
+- out G3-discrimination `book:10022015200400000000` to horus
+- out G4-composition `book:10022015200500000000` to horus
+- out G5-reconstruction `book:10022015200600000000` to horus
+- out G6-closure `book:10022015200700000000` to horus
+- out notes `book:10022015200800000000` to megistus.repair.failure `book:10022017200100000000`
 
-### megistus.repair `book:0f18da08de240c42f1a1`
+### megistus.repair `book:10022017000000000000`
 
-- in failure `book:22236445928bb9b8dd52` from megistus.judge.notes `book:12369d356d966e2beae9`
-- out changed `book:c817bd4adb1184342003` to megistus.judge.claim `book:967c1efb53da38762a1d`
+- in failure `book:10022017200100000000` from megistus.judge.notes `book:10022015200800000000`
+- out changed `book:10022017200200000000` to megistus.judge.claim `book:10022015200100000000`
 
 Grammar that calls it:
 
-- loop-code `book:cfe8184f5ceb6115b75b`
-- loop-join `book:5a0e2abd91c14c152bf0`
-- loop-plan `book:c7d75519d1592cdb0d3e`
-- loop-reader `book:7e70b5fc6877ebe40ea0`
-- loop-repair `book:afdd0c8c616b16a94567`
-- loop-root `book:084714e0440d6fb12f29`
-- loop-wire `book:a18c0facc5cac7cbd316`
-- megistus ^ `book:80cf1700ffd95dee91d5`
-- megistus ^v>< `book:c4f4e2a193de64121bf3`
-- megistus v `book:c4f4e2a193de64121bf3`
+- loop-code `book:10012010000000000000`
+- loop-join `book:10012015000000000000`
+- loop-plan `book:1001200f000000000000`
+- loop-reader `book:10012014000000000000`
+- loop-repair `book:10012013000000000000`
+- loop-root `book:10012012000000000000`
+- loop-wire `book:10012011000000000000`
+- megistus ^ `book:10012006000000000000`
+- megistus ^v>< `book:1001200e000000000000`
+- megistus v `book:10012007000000000000`
 
 ## Janus
 
 Compares rival readings and finds the check that tells them apart.
 
-### janus.compare `book:8ef20d562cc1a1fee1fb`
+### janus.compare `book:10022011000000000000`
 
-- in frame `book:9c0a1a91599e092e9f64` from owner, horus
-- out ruling `book:5362405463effaa1eb44` to horus
+- in frame `book:10022011200100000000` from owner, horus
+- out ruling `book:10022011200200000000` to horus
 
 ## Canary
 
 Compares what each step should have read with what it did read.
 
-### canary.observe `book:5aa52e61fa2bcd31358b`
+### canary.observe `book:10022003000000000000`
 
-- in placement `book:983ba79b09f50ba71d2b` from horus.dispatch.frame `book:dabff26df02e241b6dfe`
-- in read `book:13a06cd710c6d1615c13` from host
-- out matrix `book:e3d79ebe4bd4f90b0ae3` to ada.checkpoint.evidence `book:706c4e90bbe55d795628`, reaper.inquire.matrix `book:1134180bd1eb8255fc78`
+- in placement `book:10022003200100000000` from horus.dispatch.frame `book:1002200c200500000000`
+- in read `book:10022003200200000000` from host
+- out matrix `book:10022003200300000000` to ada.checkpoint.evidence `book:10022001200200000000`, reaper.inquire.matrix `book:1002201a200100000000`
 
 ## Reaper
 
 Looks across the whole settled set for the earliest point it went wrong.
 
-### reaper.inquire `book:f14350de4c635f87d22e`
+### reaper.inquire `book:1002201a000000000000`
 
-- in matrix `book:1134180bd1eb8255fc78` from canary.observe.matrix `book:e3d79ebe4bd4f90b0ae3`
-- in ruling `book:bd09f4afa2a57671890a` from ariadne.audit.ruling `book:24205ae40319f117ce90`
-- out finding `book:278bad2183e13a12fb32` to ada.checkpoint.evidence `book:706c4e90bbe55d795628`, horus.heal.finding `book:cef1e5bcd7327c3104c0`
+- in matrix `book:1002201a200100000000` from canary.observe.matrix `book:10022003200300000000`
+- in ruling `book:1002201a200200000000` from ariadne.audit.ruling `book:10022002200b00000000`
+- out finding `book:1002201a200300000000` to ada.checkpoint.evidence `book:10022001200200000000`, horus.heal.finding `book:1002200d200100000000`
 
 ## Ariadne
 
 Rules on a stopped run: its state, first break, cause and approval point. Never repairs.
 
-### ariadne.audit `book:68d605f8d7796c3ffe7b`
+### ariadne.audit `book:10022002000000000000`
 
-- in session `book:acc700aa1c23b98934f1` from horus
-- in report `book:0ed140b5fe3ffb3bb0d5` from horus.run_suite.report `book:0565cc92dd430da00782`, horus.spot_heal.status `book:ba7bd2f56922fbc40cb2`
-- in canaries `book:34d2b98a6bf809226e80` from horus.run_suite.canaries `book:1697cdd87b34604155e0`
-- in spec `book:e6142d936da231497172` from legis.admit.slice `book:680de1a776c86fe8a015`
-- in ast `book:1a7b8f6da5ffdabd842c` from horus
-- in asked `book:20ef20658d7e5f7ed412` from owner
-- out state `book:d032c21047ef4ad09b87` to owner
-- out canary_status `book:d42ae0b993c2b9e72348` to owner
-- out class `book:f480ea8ec34ccd5eff26` to owner
-- out next_action `book:8a2d52387cff5ef32034` to owner, horus
-- out ruling `book:24205ae40319f117ce90` to horus.audit_ruling.record `book:c3a191f1ab96f0b5132b`, reaper.inquire.ruling `book:bd09f4afa2a57671890a`
+- in session `book:10022002200100000000` from horus
+- in report `book:10022002200200000000` from horus.run_suite.report `book:1002200e200400000000`, horus.spot_heal.status `book:1002200f200200000000`
+- in canaries `book:10022002200300000000` from horus.run_suite.canaries `book:1002200e200600000000`
+- in spec `book:10022002200400000000` from legis.admit.slice `book:10022012200300000000`
+- in ast `book:10022002200500000000` from horus
+- in asked `book:10022002200600000000` from owner
+- out state `book:10022002200700000000` to owner
+- out canary_status `book:10022002200800000000` to owner
+- out class `book:10022002200900000000` to owner
+- out next_action `book:10022002200a00000000` to owner, horus
+- out ruling `book:10022002200b00000000` to horus.audit_ruling.record `book:1002200b200100000000`, reaper.inquire.ruling `book:1002201a200200000000`
 
 ## Not Patrons
 
 horus.run_suite is a script: runs every test into one central report.
 
-### horus.run_suite `book:588241d329b0bc460ee0`
+### horus.run_suite `book:1002200e000000000000`
 
-- in tests `book:352f4b4dea97eeeb05a4` from megistus.testgen.tests `book:9d2fcfbca91fa13f0ccb`
-- in source `book:1a81c2c3fde26777ebce` from horus.spot_heal.patched `book:5dd16260e98cccc7221d`, megistus.lower.code `book:940a3337b77266ebb4c5`
-- in plan `book:d6ee7cad61e9c60480b5` from host
-- out report `book:0565cc92dd430da00782` to ariadne.audit.report `book:0ed140b5fe3ffb3bb0d5`, owner
-- out red `book:11415ec2de80a83d87ea` to horus.spot_heal.red `book:7712a2923bc1a4a4ce1f`
-- out canaries `book:1697cdd87b34604155e0` to ariadne.audit.canaries `book:34d2b98a6bf809226e80`, owner
+- in tests `book:1002200e200100000000` from megistus.testgen.tests `book:10022018200300000000`
+- in source `book:1002200e200200000000` from horus.spot_heal.patched `book:1002200f200300000000`, megistus.lower.code `book:10022016200300000000`
+- in plan `book:1002200e200300000000` from host
+- out report `book:1002200e200400000000` to ariadne.audit.report `book:10022002200200000000`, owner
+- out red `book:1002200e200500000000` to horus.spot_heal.red `book:1002200f200100000000`
+- out canaries `book:1002200e200600000000` to ariadne.audit.canaries `book:10022002200300000000`, owner
 
 horus.spot_heal is a script: repairs only the node a red test points at.
 
-### horus.spot_heal `book:a04baa6d097c8a3cc554`
+### horus.spot_heal `book:1002200f000000000000`
 
-- in red `book:7712a2923bc1a4a4ce1f` from horus.run_suite.red `book:11415ec2de80a83d87ea`
-- out status `book:ba7bd2f56922fbc40cb2` to ariadne.audit.report `book:0ed140b5fe3ffb3bb0d5`
-- out patched `book:5dd16260e98cccc7221d` to horus.run_suite.source `book:1a81c2c3fde26777ebce`
+- in red `book:1002200f200100000000` from horus.run_suite.red `book:1002200e200500000000`
+- out status `book:1002200f200200000000` to ariadne.audit.report `book:10022002200200000000`
+- out patched `book:1002200f200300000000` to horus.run_suite.source `book:1002200e200200000000`
 
 examiner.independent is a role: a fresh examiner who built nothing.
 
-### examiner.independent `book:1439ec878ecdfe4f177c`
+### examiner.independent `book:10022005000000000000`
 
-- in artifact `book:1506e5170bb2669fbdf4` from horus
-- out report `book:baf98b6eba68dc4ccf01` to horus
+- in artifact `book:10022005200100000000` from horus
+- out report `book:10022005200200000000` to horus

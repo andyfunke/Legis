@@ -254,27 +254,29 @@ class Book:
             os.close(handle)
             os.unlink(lock)
 
-    def put(self, namespace, kind, name, body):
-        return self.store.put(namespace, kind, name, json.dumps(body, sort_keys=True))
+    def put(self, key, body):
+        return self.store.put(key, json.dumps(body, sort_keys=True))
 
     def write(self, case, transition):
         """One transition: the case revision, its AST node, one log line."""
         with self.locked():
             lines = self.lines()
             prior = next((x for x in reversed(lines) if x['case'] == case['id']), None)
-            record = self.put('canary', 'tombstone', case['id'], case)
+            top, place = self.store.top('canary'), self.store.place
+            key = place(place(top, 'epoch', case['owner']), 'case', case['id'])
+            record = self.put(key, case)
             if prior:
                 parent = dict(step=prior['step'], node=prior['node'])
                 before = [prior['record']]
             else:
-                spec = self.put('sg', 'ast', 'spec', dict(
+                spec = self.put(top, dict(
                     sg='node', op='spec', step='spec', to=None, scope=None, status='settled',
                     **{'in': [], 'from': []},
-                    out=[self.put('sg', 'ast', 'obligation', case['obligation'])]))
+                    out=[self.put(place(key, 'value', 'obligation'), case['obligation'])]))
                 parent, before = dict(step='spec', node=spec), []
             count = 1 + sum(x['case'] == case['id'] for x in lines)
             step = f"tombstone/{case['id']}/{count}"
-            node = self.put('sg', 'ast', keys.slug(step), dict(
+            node = self.put(place(key, 'attempt', str(count)), dict(
                 sg='node', op='canary.' + transition, step=step, to='canary', status='settled',
                 scope='card:' + case['owner'], **{'in': before, 'from': [parent]}, out=[record]))
             prev = ''

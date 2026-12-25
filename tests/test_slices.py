@@ -1,4 +1,5 @@
 """Needs SUPERGIT: the path of Supergit's hashing.py from the pinned Patron."""
+import json
 import sys
 import tempfile
 import unittest
@@ -72,15 +73,39 @@ class Slices(unittest.TestCase):
         return slices.admit(text, self.dir/name, 'toy', **more)
 
     def text(self, epoch, name='a'):
-        return slices.packet(self.dir/name, epoch)[1]
+        return slices.joined(slices.packet(Store(self.dir/name), epoch)[1])
 
-    def test_pieces_rebuild_the_spec_and_every_one_is_used_or_listed(self):
-        index = self.admit()
+    def test_the_ast_alone_rebuilds_the_spec_and_every_piece_is_used_or_named(self):
+        made = self.admit()
         store = Store(self.dir/'a')
-        self.assertEqual(''.join(store.get(r) for r in index['pieces']), SPEC)
-        used = {r for refs in index['packets'].values() for r in refs}
-        self.assertEqual(used | set(index['unassigned']), set(index['pieces']))
-        self.assertEqual(index['gaps'], [])
+        self.assertEqual(slices.joined(json.loads(store.get(r)) for r in made['out']), SPEC)
+        used = {p['key'] for name in made['slices'] for p in slices.packet(store, name)[1]}
+        self.assertEqual(used | set(made['unassigned']), set(made['out']))
+        self.assertEqual((made['gaps'], store.get(slices.genesis(self.dir/'a'))),
+                         ([], json.dumps(made, sort_keys=True)))
+
+    def test_every_epoch_and_handoff_is_a_node_and_every_key_says_where_it_sits(self):
+        made, store = self.admit(), Store(self.dir/'a')
+        self.assertEqual(sorted(made['slices']), ['ROOT', 'maker', 'maker:painter', 'painter'])
+        where = store.hashing.position
+        self.assertEqual({n: where(r)['kind'] for n, r in made['slices'].items()},
+                         dict(ROOT='epoch', maker='epoch', painter='epoch',
+                              **{'maker:painter': 'handoff'}))
+        for reference in made['out']:
+            piece, at = json.loads(store.get(reference)), where(reference)
+            parent = store.names[store.top('toy'), 'section', piece['section']]
+            self.assertEqual((at['kind'], at['parent']), ('piece', parent))
+        node = json.loads(store.get(made['slices']['painter']))
+        self.assertEqual((node['after'], node['before']), (['maker'], []))
+        self.assertIn('its own row', {why for _, why in node['pieces']})
+
+    def test_a_handoff_reads_both_contracts_and_its_port_and_less_than_both_epochs(self):
+        self.admit()
+        text = self.text('maker:painter')
+        for part in ('| maker | none', '| painter | maker ~', '| Maker | maker |', 'R02 •'):
+            self.assertIn(part, text)
+        for part in ('R03 •', 'RB-01', 'Let it dry'):
+            self.assertNotIn(part, text)
 
     def test_a_packet_holds_what_the_epoch_reaches_and_not_the_whole_spec(self):
         self.admit()
@@ -109,21 +134,33 @@ class Slices(unittest.TestCase):
         gaps = self.admit(SPEC.replace('| RB-02-painter | painted |\n', ''), required=['ghost'])['gaps']
         self.assertEqual(gaps, ['ghost: no epoch row in the specification', 'painter: no rubric row'])
 
-    def test_an_edit_changes_only_the_keys_and_epochs_that_use_the_piece(self):
-        a = self.admit()
-        b = self.admit(SPEC.replace('Let it dry.', 'Let it dry twice.'), name='b')
+    def test_an_edit_or_a_new_row_changes_no_key_and_only_the_epochs_that_use_it(self):
+        def changed(a, b):
+            return sorted(n for n in b['slices'] if a['slices'][n] != b['slices'][n])
+        a, b = self.admit(), self.admit(SPEC.replace('Let it dry.', 'Let it dry twice.'))
         # The root position holds every rule, so it reaches what R03 names as well.
-        self.assertEqual(slices.changed(self.dir/'a', self.dir/'b'), ['ROOT', 'painter'])
-        moved = set(a['pieces']) ^ set(b['pieces'])
-        self.assertEqual(len(moved), 2)
-        self.assertEqual(len({r.split('@')[0] for r in moved}), 1, 'same key, new revision')
+        self.assertEqual(changed(a, b), ['ROOT', 'painter'])
+        moved = set(a['out']) ^ set(b['out'])
+        self.assertEqual((len(moved), len({r.split('@')[0] for r in moved})), (2, 1))
+        c = self.admit(SPEC.replace('| WidgetId | `string` |', '| Added | `int` |\n| WidgetId | `string` |'))
+        self.assertTrue(set(a['out']) < set(c['out']), 'a row put before others moved a key')
+        self.assertEqual(changed(a, c), ['ROOT'])
+
+    def test_a_key_numbered_elsewhere_gets_its_name_in_the_one_table(self):
+        store = Store(self.dir/'n')
+        path = store.place(store.place(store.top('toy'), 'epoch', 'maker'), 'file', 'm.py')
+        for number in (1, 2, 1):
+            store.learn(store.hashing.child(path, 'function', number), 'make')
+        self.assertEqual([n for _, n in Store(self.dir/'n').names.rows()],
+                         ['maker', 'm.py', 'make', 'make 2'])
+        self.assertTrue(store.place(path, 'function', 'pack').endswith('d00300000000'))
 
     def test_altered_stored_piece_is_refused(self):
-        index = self.admit()
-        revision = index['pieces'][1].split('@')[1]
+        reference = self.admit()['out'][1]
+        revision = reference.split('@')[1]
         (self.dir/'a/objects'/revision).write_text('something else')
         with self.assertRaisesRegex(LookupError, 'content changed'):
-            Store(self.dir/'a').get(index['pieces'][1])
+            Store(self.dir/'a').get(reference)
 
     def test_doctrine_is_cut_to_the_operator(self):
         path = self.dir/'PROCEDURE.md'
@@ -187,7 +224,7 @@ class Prefixed(unittest.TestCase):
         return slices.admit(spec, self.dir/name, 'toy', cite=cite)
 
     def sent(self, index, name):
-        return ''.join(Store(self.dir/'s').get(r) for r in index['packets'][name])
+        return slices.joined(slices.packet(Store(self.dir/'s'), name)[1])
 
     def test_each_epoch_holds_its_rules_and_only_the_cited_ones(self):
         index = self.admit()
@@ -200,7 +237,7 @@ class Prefixed(unittest.TestCase):
         self.assertIn('| one | 7 |', two)
         self.assertIn('TY-R03', self.sent(index, 'ROOT'))
         self.assertNotIn('Says nothing', self.sent(index, 'ROOT'))
-        self.assertTrue(slices.packet(self.dir/'s', 'TY-P02'))
+        self.assertTrue(slices.packet(Store(self.dir/'s'), 'TY-P02'))
 
     def test_short_numbers_are_prerequisites(self):
         edges = slices.manifest(TOY, 'toy')['crossings']
@@ -212,7 +249,7 @@ class Prefixed(unittest.TestCase):
             gaps = self.admit(spec, cite, name)['gaps']
             self.assertTrue(any(item in g for g in gaps), (item, gaps))
             with self.assertRaises(LookupError):
-                slices.packet(self.dir/name, 'TY-P01')
+                slices.packet(Store(self.dir/name), 'TY-P01')
         refused('unresolved citation R99', TOY.replace('R05 and', 'R99 and'), name='a')
         refused('--cite', cite=None, name='b')
         refused('TY-P09', TOY.replace('TY-P01 TY-P03. Join', 'TY-P09. Join'), name='c')

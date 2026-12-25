@@ -252,20 +252,21 @@
       "after": [
         "Build"
       ],
+      "follows": "Build",
       "lanes": [
         [
-          "ROOT",
-          "horus.swarm_collect"
+          "EACH_EDGE",
+          "horus.wire"
         ],
         [
-          "EACH_EDGE",
-          "horus.wire",
-          "ROOT"
+          "ROOT",
+          "horus.swarm_collect",
+          "EACH_EDGE"
         ],
         [
           "GRAPH",
           "@wire",
-          "EACH_EDGE"
+          "ROOT"
         ],
         [
           "CUT",

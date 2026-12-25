@@ -95,11 +95,10 @@ class Book(unittest.TestCase):
 
     def test_walk_reaches_the_piece_and_names_a_break(self):
         store = Store(self.root)
-        piece = store.put('demo', 'piece', 'rule', 'the rule')
-        made = store.put('demo', 'value', 'code', 'code')
-        lost = store.put('demo', 'value', 'other', 'other')
+        put = lambda name, text: store.put(store.place(store.top('demo'), 'piece', name), text)
+        piece, made, lost = put('rule', 'the rule'), put('code', 'code'), put('other', 'other')
         (self.root/'pieces.json').write_text(json.dumps([piece]))
-        store.put('demo', 'transform', 'one', book.dump(
+        put('one', book.dump(
             {'in': [piece], 'out': [made], 'op': 'make', 'step': 'a#1'}))
         self.assertEqual(book.walk(self.root, made)[1], [])
         self.assertIn(lost, book.walk(self.root, lost)[1][0])

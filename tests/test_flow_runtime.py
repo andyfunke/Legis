@@ -24,8 +24,8 @@ class Runtime(unittest.TestCase):
 
     def marked(self, language, bug=False):
         source, tests = flow_samples.write(self.dir/language, language, bug)
-        for path in source.iterdir():
-            flow.relay(path)
+        for n, path in enumerate(sorted(source.iterdir()), 1):
+            flow.relay(path, f'f{n:03x}')
         names = {p['key']: (p['function'], p['kind']) for p in flow.scan([source])}
         return source, tests, names
 
@@ -72,7 +72,7 @@ class Runtime(unittest.TestCase):
             "  beforeEach(async () => { await left(0); });\n"
             "  it('slow', async () => { await left(30); });\n"
             "  it('quick', async () => { await right(5); }); });\n")
-        flow.relay(source/'two.ts')
+        flow.relay(source/'two.ts', 'f001')
         names = {p['key']: (p['function'], p['kind']) for p in flow.scan([source])}
         log = self.dir/'c.log'
         run_suite.run(tests, source, ['two.ts'], flow=str(log))
@@ -92,7 +92,7 @@ class Runtime(unittest.TestCase):
             'class B(unittest.TestCase):\n'
             '    @classmethod\n    def setUpClass(cls): step(0)\n'
             '    def test_b(self): step(1)\n')
-        flow.relay(source/'one.py')
+        flow.relay(source/'one.py', 'f001')
         names = {p['key']: (p['function'], p['kind']) for p in flow.scan([source])}
         log = self.dir/'c.log'
         run_suite.run(tests, source, ['one.py'], flow=str(log))

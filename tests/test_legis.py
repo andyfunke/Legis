@@ -76,7 +76,17 @@ class TestLegis(unittest.TestCase):
         self.assertIn("horus.born",
                       [index[a]["operator"] for a in ancestors(code["address"])])
         self.assertEqual(rail["after"]["Wiring"], [code["job"]])
-        self.assertEqual(rail["follows"], {code["job"]: "Testgen"})
+        self.assertEqual(rail["follows"], {code["job"]: "Testgen", "Wiring": code["job"]})
+
+    def test_a_handoff_is_wired_after_its_own_two_epochs_and_no_other(self):
+        self.m["cards"].append("third")
+        rail = compile_rail(self.m)
+        edge = self.m["crossings"][0]
+        last = {n["scope"]: n["address"] for n in rail["nodes"] if n["job"] == "Build"}
+        wire = next(n for n in rail["nodes"] if n["operator"] == "horus.wire")
+        self.assertEqual(wire["requires"], [last["card:" + edge["from"]], last["card:" + edge["to"]]])
+        collect = next(n for n in rail["nodes"] if n["operator"] == "horus.swarm_collect")
+        self.assertEqual(collect["requires"], [wire["address"]])
 
     def test_hecate_enumerates_once_per_testgen_and_appears_nowhere_else(self):
         self.m["cards"] = ["producer", "reader", "third"]

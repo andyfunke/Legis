@@ -1,8 +1,8 @@
 """A keyed book of operators: one line per node, so any piece is found and checked alone.
 
 A line is key@revision, a tab, then the node as compact JSON with sorted keys. Every node has
-"kind" and "name"; its key comes from those two and its revision from the line's JSON, both
-through keys.py. Lines may be stored or sent joined together; each still checks by itself, and
+"kind" and "name". Its key says where it stands: one section for each kind, and an "in" or "out"
+under its own operator. Append new nodes, so that no number moves. Its revision is the line's JSON. Lines may be stored or sent joined together; each still checks by itself, and
 `keys.py resolve STORE KEY@REVISION` returns any one of them.
 
 usage: book.py build NODES.json STORE NAMESPACE   write STORE/book.txt, index.json, objects/
@@ -27,7 +27,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from keys import Store, slug, supergit
+from keys import Store, supergit
 
 BLOCK = re.compile(r'^<!-- begin ([^\s@]+)@([0-9a-f]{64}) -->\n(.*)\n<!-- end \1 -->$', re.M)
 NAMESPACE = re.compile(r'^<!-- namespace (\S+) -->$', re.M)
@@ -41,6 +41,13 @@ def dump(node):
 def build(nodes, directory, namespace, hashing=None):
     """Plain nodes first, then the ones that name others with "@kind name"."""
     store, refs, lines = Store(directory, hashing), {}, []
+    ops = {n['name']: n for n in nodes if n['kind'] == 'op'}
+
+    def place(node):
+        port = node['kind'] in ('in', 'out')
+        parent = place(ops[node['op']]) if port else store.place(
+            store.top(namespace), 'section', node['kind'])
+        return store.place(parent, 'piece', f"{node['kind']} {node['name']}" if port else node['name'])
 
     for node in sorted(nodes, key=lambda n: n['kind'] == 'edge'):
         if node['kind'] == 'edge':                  # only an edge names other nodes
@@ -50,7 +57,7 @@ def build(nodes, directory, namespace, hashing=None):
         if label in refs:
             raise ValueError('two nodes called ' + label)
         text = dump(node)
-        refs[label] = store.put(namespace, node['kind'], slug(node['name']), text)
+        refs[label] = store.put(place(node), text)
         lines.append(f'{refs[label]}\t{text}\n')
     (store.root/'book.txt').write_text(''.join(lines), encoding='utf-8', newline='')
     (store.root/'index.json').write_text(json.dumps(
@@ -109,8 +116,9 @@ def cut(path, wanted, hashing=None):
     if len(found) != 1:
         raise LookupError('no single entry for ' + wanted)
     reference, node = found[0], nodes[found[0]]
-    key = hashing.mint(namespace, node['kind'], slug(node['name']))['key']
-    if reference != f'{key}@{hashing.revision(dict(text=texts[reference]))}':
+    key, revision = reference.split('@')
+    if hashing.position(key)['namespace'] != namespace \
+            or revision != hashing.revision(dict(text=texts[reference])):
         raise LookupError('the entry does not match its marks: ' + wanted)
     return f'<!-- begin {reference} -->\n{texts[reference]}\n<!-- end {key} -->\n'
 
@@ -189,11 +197,16 @@ def check(directory, hashing=None):
     hashing = store.hashing if store else hashing or supergit()
     namespace, nodes, texts = load(directory)
     faults, gaps = [], []
+    ops = {n['name']: r.split('@')[0] for r, n in nodes.items() if n['kind'] == 'op'}
+    held = [r.split('@')[0] for r in nodes]
     for reference, node in nodes.items():
-        key = hashing.mint(namespace, node['kind'], slug(node['name']))['key']
-        if reference != f'{key}@{hashing.revision(dict(text=texts[reference]))}':
+        key, revision = reference.split('@')
+        if revision != hashing.revision(dict(text=texts[reference])):
             faults.append('hash mismatch: ' + reference)
             continue
+        if held.count(key) > 1 or node['kind'] in ('in', 'out') \
+                and hashing.position(key)['parent'] != ops.get(node['op']):
+            faults.append('out of place: ' + reference)
         try:
             if store and store.get(reference) != texts[reference]:
                 faults.append('stored object differs: ' + reference)

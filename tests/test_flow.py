@@ -20,7 +20,7 @@ def where(placements):
 
 class Python(unittest.TestCase):
     def lay(self, text):
-        out, placements, gaps = flow.lay(text, '.py', 'cart.py')
+        out, placements, gaps = flow.lay(text, '.py', 'f001')
         return out, placements, gaps
 
     def test_sample(self):
@@ -78,7 +78,7 @@ class Python(unittest.TestCase):
             path = Path(temp)/'src/cart.py'
             path.parent.mkdir()
             path.write_text(PY)
-            first, _ = flow.relay(path)
+            first, _ = flow.relay(path, 'e001f001')
             marked = path.read_bytes()
             self.assertEqual(flow.relay(path)[0], first)
             self.assertEqual(path.read_bytes(), marked)
@@ -91,26 +91,30 @@ class Python(unittest.TestCase):
             self.assertEqual(arms[1], old['checkout', 'arm'])
             self.assertNotIn(arms[0], {p['key'] for p in first})
 
-    def test_files_of_the_same_name_get_their_own_keys(self):
+    def test_a_key_says_which_file_and_function_a_marker_is_in(self):
         with tempfile.TemporaryDirectory() as temp:
-            keys = []
-            for folder in ('a/src', 'b/src', 'c', 'd'):
-                path = Path(temp)/folder/'api.py'
-                path.parent.mkdir(parents=True)
-                path.write_text(PY)
-                laid = {p['key'] for p in flow.relay(path)[0]}
-                keys.append(laid)
-                path.write_text(PY)                       # the same place gives the same keys
-                self.assertEqual({p['key'] for p in flow.relay(path)[0]}, laid)
-            self.assertEqual(len(set().union(*keys)), 20)
+            path = Path(temp)/'one.py'
+            path.write_text(PY)
+            placements, _ = flow.relay(path, 'e002f003')
+            stems = {}
+            for p in placements:
+                self.assertEqual(p['key'][:9], 'e002f003d')
+                stems.setdefault(p['function'], set()).add(p['key'][:12])
+            self.assertTrue(all(len(s) == 1 for s in stems.values()))
+            self.assertEqual(len(set().union(*stems.values())), len(stems))
+            path.write_text(PY)                           # the same place gives the same keys
+            self.assertEqual(flow.relay(path, 'e002f003')[0], placements)
 
-    def test_a_copied_file_can_be_given_keys_of_its_own(self):
+    def test_a_file_with_no_key_is_not_marked(self):
+        self.assertEqual(flow.lay(PY, '.py')[2][0]['why'], 'no key for this file')
+
+    def test_a_copied_file_gets_keys_of_its_own(self):
         with tempfile.TemporaryDirectory() as temp:
             first, copy = Path(temp)/'one.py', Path(temp)/'two.py'
             first.write_text(PY)
-            old = {p['key'] for p in flow.relay(first)[0]}
+            old = {p['key'] for p in flow.relay(first, 'f001')[0]}
             copy.write_bytes(first.read_bytes())
-            new = {p['key'] for p in flow.relay(copy, taken=old)[0]}
+            new = {p['key'] for p in flow.relay(copy, 'f002')[0]}
             self.assertEqual((len(new), new & old), (5, set()))
 
     def test_command(self):
@@ -141,14 +145,14 @@ class Python(unittest.TestCase):
 @unittest.skipUnless(TYPESCRIPT, 'set TYPESCRIPT')
 class TypeScript(unittest.TestCase):
     def test_sample(self):
-        out, placements, gaps = flow.lay(TS, '.ts', 'cart.ts')
+        out, placements, gaps = flow.lay(TS, '.ts', 'f001')
         self.assertEqual(gaps, [])
         self.assertEqual(where(placements), [
             ('total', 'enter', 1), ('total', 'arm', 2), ('total', 'loop', 6),
             ('checkout', 'enter', 12), ('checkout', 'arm', 14)])
         self.assertEqual(out.count('\n'), TS.count('\n'))
         self.assertEqual(flow.strip(out, '.ts'), TS)
-        self.assertEqual(flow.lay(out, '.ts', 'cart.ts')[0], out)
+        self.assertEqual(flow.lay(out, '.ts', 'f001')[0], out)
 
     def test_round_trip_and_gaps(self):
         odd = [
@@ -161,7 +165,7 @@ class TypeScript(unittest.TestCase):
         ]
         for text in odd:
             with self.subTest(text=text[:40]):
-                out, placements, _ = flow.lay(text, '.ts', 'a.ts')
+                out, placements, _ = flow.lay(text, '.ts', 'f001')
                 self.assertTrue(placements)
                 self.assertEqual(flow.strip(out, '.ts'), text)
                 with tempfile.TemporaryDirectory() as temp:
@@ -176,7 +180,7 @@ class TypeScript(unittest.TestCase):
             'export function f(a: number) {\n  if (a) return 1;\n  return 2;\n}\n'
             'export const g = (a: number) => a;\n'
             'export class B {\n  constructor() {\n    if (1) { this.x = 1; }\n  }\n  x = 0;\n}\n',
-            '.ts', 'a.ts')
+            '.ts', 'f001')
         self.assertEqual(sorted(g['why'] for g in gaps), ['constructor', 'no braces', 'no braces'])
         self.assertEqual(where(placements), [('f', 'enter', 1)])
 

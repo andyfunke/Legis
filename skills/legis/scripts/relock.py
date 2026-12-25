@@ -64,13 +64,24 @@ def pin_horus(horus, legis, also=()):
     for item in module['files'].values():
         item.update(facts(git(legis, 'show', f"{commit}:{item['source_path']}")), git_commit=commit)
     for name, clone in dict(also).items():
-        module, commit = lock['skills'][name], head(clone)
-        module['commit'] = commit
-        for item in module['files'].values():
-            if 'dependency' in item:                           # another Patron's file, pinned there
-                continue
-            item.update(facts(git(clone, 'show', f"{commit}:{item['source_path']}")),
-                        git_commit=commit)
+        if name not in lock['skills']:
+            continue
+        commit = lock['skills'][name]['commit'] = head(clone)
+        for module in lock['skills'].values():                 # and where another Patron carries it
+            for item in module['files'].values():
+                if item['repo'] == name:
+                    item.update(facts(git(clone, 'show', f"{commit}:{item['source_path']}")),
+                                git_commit=commit)
+    write(path, lock)
+
+    path = path.with_name('constellation-lock.json')           # the modules Horus runs beside it
+    lock = read(path)
+    for name, module in lock['skills'].items():
+        if name in dict(also):
+            module['commit'] = head(dict(also)[name])
+            for item in module['files'].values():
+                data = git(dict(also)[name], 'show', f"{module['commit']}:{item['source_path']}")
+                item['sha256'] = hashlib.sha256(data).hexdigest()
     write(path, lock)
 
 
@@ -89,6 +100,30 @@ def pin_chiron(chiron, legis, horus, also=()):
     template = read(ref/'universe-template.json')
     pantheon = read(chiron/'pantheon.json')
     contents = {}
+
+    def keep(name, relative, item, data):
+        contents[item['sha256']] = data
+        target = Path(PACKAGE)/item['path']                    # the scratch package follows the lock
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        if item['path'] == template['bindings'][name]['entry']:
+            template['bindings'][name]['entry_sha256'] = item['sha256']
+        document = relative.endswith(('.md', '.json', '.tsv'))
+        table = index['modules'][name]['documents' if document else 'objects']
+        table[relative] = dict(path=item['path'], block=item['sha256'],
+                               source=item['repository_path']) if document else dict(
+            sha256=item['sha256'], path=item['path'], source=item['repository_path'])
+
+    own = {name: module['repo'] for name, module in lock['skills'].items()}
+    for name in lock['skills']:
+        # A module moves when its own clone does, or that of a Patron whose files it carries.
+        source = {own[n]: n for n in clones if own[n] != own[name] and n == own[n].split('/')[1]}
+        for relative, item in lock['skills'][name]['files'].items():
+            if item.get('repo', own[name]) in source:
+                carried = source[item['repo']]
+                data = git(clones[carried], 'show', f"{commits[carried]}:{item['repository_path']}")
+                item.update(facts(data), commit=commits[carried])
+                keep(name, relative, item, data)
     for name, clone in clones.items():
         commit, module = commits[name], lock['skills'][name]
         module['commit'] = index['modules'][name]['commit'] = commit
@@ -110,17 +145,7 @@ def pin_chiron(chiron, legis, horus, also=()):
                 continue                                       # another Patron's file, pinned there
             data = git(clone, 'show', f"{commit}:{item['repository_path']}")
             item.update(facts(data))
-            contents[item['sha256']] = data
-            target = Path(PACKAGE)/item['path']                # the scratch package follows the lock
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(data)
-            if item['path'] == template['bindings'][name]['entry']:
-                template['bindings'][name]['entry_sha256'] = item['sha256']
-            document = relative.endswith(('.md', '.json', '.tsv'))
-            table = index['modules'][name]['documents' if document else 'objects']
-            table[relative] = dict(path=item['path'], block=item['sha256'],
-                                   source=item['repository_path']) if document else dict(
-                sha256=item['sha256'], path=item['path'], source=item['repository_path'])
+            keep(name, relative, item, data)
 
     # The compendium is every document once, in lock order, exactly as dispatch.verify rebuilds it.
     install = (ref/'INSTALL.md').read_text().split('```text\n')[1].split('```')[0]

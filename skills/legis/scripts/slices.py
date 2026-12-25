@@ -1,4 +1,5 @@
-"""Admission splits a spec into keyed pieces once; each worker gets only the pieces it reaches.
+"""Genesis: read the spec once, at the start, and fill the run's AST with a keyed node for every
+piece, every epoch and every handoff. Every later step looks its slice up by key.
 
 Plain code, no model call. Reads markdown: rule lines 'R07 • Title • names', table rows, and
 prose between them. Relevance comes from table headings (Epoch, Producer, Consumer, Command,
@@ -8,13 +9,13 @@ Rule ids may carry a prefix ('XX-R07 • Title • XX-P01 to XX-P03. ...'). In s
 R07 or P14 cites another specification: name it with --cite, and only the cited rules and rows
 are stored and sent. A prerequisite is an epoch name or its number.
 
-usage: slices.py admit SPEC.md STORE NAMESPACE [--cite OTHER.md]
-                                                  split, check and write STORE/index.json
-       slices.py packet STORE EPOCH              print one worker's pieces
-       slices.py changed OLD_STORE NEW_STORE     epochs whose pieces changed
+usage: slices.py admit SPEC.md AST NAMESPACE [--cite OTHER.md]
+                                                  fill AST, which is the run's own SESSION/ast
+       slices.py packet AST EPOCH|FROM:TO        print one worker's pieces
        slices.py manifest SPEC.md COMMISSION     print the run manifest from the epoch table
 Exit 1 when the check finds a gap; nothing should be dispatched then.
 """
+import functools
 import json
 import re
 import sys
@@ -93,6 +94,7 @@ def column(piece, *names):
     return None
 
 
+@functools.lru_cache(maxsize=None)
 def mentions(text, name):
     return re.search(rf'(?<![\w-]){re.escape(name)}(?![\w-])', text) is not None
 
@@ -313,56 +315,111 @@ def cited_pieces(text, source):
     return {name: table.get(name) for name in citations(text)}
 
 
+def why(pieces, i, epoch):
+    """The reason a piece is in an epoch's slice."""
+    p = pieces[i]
+    if p['kind'] in ('heading', 'header', 'text'):
+        return 'surrounds it'
+    if p['kind'] == 'rule' and (epoch == 'ROOT' or 'all epochs' in applies(p)):
+        return 'rule for all'
+    if p['kind'] == 'rule':
+        return 'rule names it' if mentions(applies(p), epoch) else 'named by a piece'
+    if epoch in (p['row'][0], column(p, 'producer'), column(p, 'consumer')):
+        return 'its own row'
+    return 'named by a piece'
+
+
+def handed(pieces, a, b):
+    """What the wiring of one handoff reads: both contracts, its port, and the rules for all."""
+    rows = [i for i, p in enumerate(pieces) if p['kind'] == 'row']
+    uses = [i for i in rows if column(pieces[i], 'producer') == a
+            and column(pieces[i], 'consumer') == b]
+    ports = {column(pieces[i], 'port') for i in uses}
+    ends = {i for i in rows if pieces[i]['columns'][0] == 'Epoch' and pieces[i]['row'][0] in (a, b)}
+    start = uses + [i for i in rows if pieces[i]['columns'][0] == 'Port' and (
+        pieces[i]['row'][0] in ports or not uses and column(pieces[i], 'producer') == a)]
+    start += [i for i, p in enumerate(pieces) if p['kind'] == 'rule' and 'all epochs' in applies(p)]
+    return with_context(pieces, closure(pieces, start) | ends)
+
+
 def admit(text, directory, namespace, required=None, hashing=None, cite=None):
+    """Fill the AST from the spec and return its top node. No model is called."""
     store = Store(directory, hashing)
-    pieces = split(text)
+    top, pieces = store.top(namespace), split(text)
+
+    def node(parent, kind, name, body):
+        return store.put(store.place(parent, kind, name), json.dumps(body, sort_keys=True))
+
+    def piece(p):
+        return node(store.place(top, 'section', p['section']), 'piece',
+                    f"{p['kind']} {p['slug']}", p)
+
     epochs = epochs_of(pieces)
-    refs = [store.put(namespace, p['kind'], p['slug'], p['text']) for p in pieces]
+    edges, _ = prerequisites(pieces, epochs)
+    refs = [piece(p) for p in pieces]
     packets = {e: with_context(pieces, select(pieces, e)) for e in epochs}
     packets['ROOT'] = with_context(pieces, root(pieces))
     used = {i for chosen in packets.values() for i in chosen}
-    index = dict(namespace=namespace, spec_sha256=store.revision(text), pieces=refs,
-                 packets={name: [refs[i] for i in chosen] for name, chosen in packets.items()},
-                 unassigned=[refs[i] for i in range(len(refs)) if i not in used],
-                 gaps=gaps(pieces, packets, epochs, required))
+    found = gaps(pieces, packets, epochs, required)
+    cited = {}
     if prefixed(pieces):
         other = cited_pieces(text, cite) if cite else {n: None for n in citations(text)}
-        stored = {name: store.put(namespace + '-cited', 'cited', slug(name), body)
-                  for name, body in other.items() if body is not None}
-        missing = sorted(set(other) - set(stored))
+        cited = {name: piece(dict(kind='cited', name=name, section='cited', slug=name, text=body))
+                 for name, body in other.items() if body is not None}
+        missing = sorted(set(other) - set(cited))
         if missing:
-            index['gaps'].append(
+            found.append(
                 'unresolved citation ' + ', '.join(missing) if cite else
                 'cites ' + ', '.join(missing) + ' and no cited specification was named (--cite)')
         for version in set(re.findall(r'uberspec (\d+\.\d+)', text)):
             if cite and version not in cite.split('\n', 3)[0]:
-                index['gaps'].append(f'cites uberspec {version}; the named file is another')
-        index['pieces'] = refs + list(stored.values())
-        for name, chosen in packets.items():
-            wanted = dict.fromkeys(c for i in chosen for c in citations(pieces[i]['text']))
-            index['packets'][name] += [stored[c] for c in wanted if c in stored]
-        index['cited'] = stored
+                found.append(f'cites uberspec {version}; the named file is another')
     if not epochs:
-        index['gaps'].append('no epoch table found')
-    (store.root/'index.json').write_text(json.dumps(index, indent=1, sort_keys=True))
-    return index
+        found.append('no epoch table found')
+
+    def reached(chosen, epoch=None):
+        """[reference, reason] for each piece, in the order the spec has them."""
+        named = dict.fromkeys(c for i in chosen for c in citations(pieces[i]['text']))
+        return [[refs[i], why(pieces, i, epoch) if epoch else 'handed over'] for i in chosen] + [
+            [cited[c], 'cited'] for c in named if c in cited]
+
+    nodes = {e: node(top, 'epoch', e, dict(
+        op='epoch', name=e, pieces=reached(chosen, e), after=[a for a, b in edges if b == e],
+        before=[b for a, b in edges if a == e])) for e, chosen in packets.items()}
+    nodes.update({f'{a}:{b}': node(top, 'handoff', f'{a}:{b}', dict(
+        op='handoff', pieces=reached(handed(pieces, a, b)), **{'from': a, 'to': b}))
+        for a, b in edges})
+    made = dict(sg='node', op='spec', step='spec', to=None, scope=None, status='settled',
+                spec_sha256=store.revision(text), out=refs + list(cited.values()), slices=nodes,
+                unassigned=[refs[i] for i in range(len(refs)) if i not in used], gaps=found,
+                **{'in': [], 'from': []})
+    (store.root/'genesis.json').write_text(json.dumps(store.put(top, json.dumps(made, sort_keys=True))))
+    return made
 
 
-def load(directory):
-    return json.loads((Path(directory)/'index.json').read_text())
+def genesis(directory):
+    """The reference of the top node the last admission made, or None."""
+    path = Path(directory)/'genesis.json'
+    return json.loads(path.read_text()) if path.is_file() else None
 
 
-def packet(directory, name, hashing=None):
-    """(references, text) for one epoch, every reference resolved and checked."""
-    store, index = Store(directory, hashing), load(directory)
-    if index['gaps']:
-        raise LookupError('specification gaps: ' + '; '.join(index['gaps'][:5]))
-    if name not in index['packets']:
+def packet(store, name, top=None):
+    """(reference, pieces) of one epoch or handoff, every reference resolved and checked."""
+    made = json.loads(store.get(top or genesis(store.root)))
+    if made['gaps']:
+        raise LookupError('specification gaps: ' + '; '.join(made['gaps'][:5]))
+    if name not in made['slices']:
         raise LookupError(f'no slice for {name}')
-    refs = index['packets'][name]
-    if not refs:
+    reference = made['slices'][name]
+    found = [dict(json.loads(store.get(r)), key=r)
+             for r, _ in json.loads(store.get(reference))['pieces']]
+    if not found:
         raise LookupError(f'empty slice for {name}')
-    return refs, ''.join(store.get(r) for r in refs)
+    return reference, found
+
+
+def joined(pieces):
+    return ''.join(p['text'] for p in pieces)
 
 
 # Sections an operator needs, for Patrons too long to hand over whole. Others get every section
@@ -386,8 +443,8 @@ def doctrine(procedure, patron, operator, directory, hashing=None):
         return operator == 'horus.intervene' or not title.startswith(RECOVERY)
 
     chosen = [s for i, s in enumerate(sections) if keep(i, s)]
-    refs = [store.put(slug(patron), 'doctrine', slug(s.split('\n')[0].lstrip('# ')), s)
-            for s in chosen]
+    refs = [store.put(store.place(store.top(slug(patron)), 'section',
+                                  slug(s.split('\n')[0].lstrip('# '))), s) for s in chosen]
     return refs, ''.join(chosen)
 
 
@@ -402,27 +459,22 @@ def manifest(text, commission, authority='v1', execution='e1'):
                 crossings=[dict(id=f'{a}:{b}', **{'from': a, 'to': b}) for a, b in edges])
 
 
-def changed(old, new):
-    a, b = load(old)['packets'], load(new)['packets']
-    return sorted(name for name in set(a) | set(b) if a.get(name) != b.get(name))
-
-
 if __name__ == '__main__':
     command, *args = sys.argv[1:] or ['']
     if command == 'admit' and (len(args) == 3 or len(args) == 5 and args[3] == '--cite'):
         cite = Path(args[4]).read_text(encoding='utf-8') if len(args) == 5 else None
-        index = admit(Path(args[0]).read_text(encoding='utf-8'), args[1], args[2], cite=cite)
-        sizes = {n: len(packet_text) for n, packet_text in
-                 ((n, ''.join(Store(args[1]).get(r) for r in refs))
-                  for n, refs in index['packets'].items())}
-        print(json.dumps(dict(pieces=len(index['pieces']), packet_chars=sizes,
-                              unassigned=len(index['unassigned']), gaps=index['gaps']), indent=1))
-        sys.exit(1 if index['gaps'] else 0)
+        made = admit(Path(args[0]).read_text(encoding='utf-8'), args[1], args[2], cite=cite)
+        store = Store(args[1])
+        sizes = {n: sum(len(json.loads(store.get(r))['text'])
+                        for r, _ in json.loads(store.get(ref))['pieces'])
+                 for n, ref in made['slices'].items()}
+        print(json.dumps(dict(pieces=len(made['out']), slice_chars=sizes,
+                              unassigned=[json.loads(store.get(r))['text'].strip()[:80]
+                                          for r in made['unassigned']], gaps=made['gaps']), indent=1))
+        sys.exit(1 if made['gaps'] else 0)
     elif command == 'packet' and len(args) == 2:
-        sys.stdout.write(packet(*args)[1])
+        sys.stdout.write(joined(packet(Store(args[0]), args[1])[1]))
     elif command == 'manifest' and len(args) == 2:
         print(json.dumps(manifest(Path(args[0]).read_text(encoding='utf-8'), args[1]), indent=1))
-    elif command == 'changed' and len(args) == 2:
-        print('\n'.join(changed(*args)))
     else:
         raise SystemExit(__doc__)

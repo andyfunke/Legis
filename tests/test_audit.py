@@ -290,7 +290,7 @@ class CentralReport(unittest.TestCase):
         self.assertFalse([c for c in calls.packets[0]['questions']['class']['one_of']
                           if c.startswith('Spec Hole')])
         self.assertIn('not offered', calls.packets[0]['spec_slice'])
-        self.assertEqual(record['spec_slice'], 'no slice store was given')
+        self.assertEqual(record['spec_slice'], 'no session with a specification was given')
 
     def test_a_failed_gate_that_edited_is_flagged_by_code_from_hashes(self):
         state = session(held=dict(reason='x'), accepted={'Build/card:b/06': {}},

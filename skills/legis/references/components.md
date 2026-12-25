@@ -10,7 +10,7 @@
 | Execution | Construction program from Admission through Delivery. |
 | Healing | Child program for a diagnosed or suspected deficiency at a saved execution position. |
 | Rail | Subordinate artifact produced by compiling one program against a specific population. A rail contains addressed instructions and dependency edges. |
-| Job-epoch | A bounded undertaking such as Testgen, Build or Wiring. Build's lane for a feature follows that feature's Testgen lane without waiting for the others. |
+| Job-epoch | A bounded undertaking such as Testgen, Build or Wiring. Build's lane for a feature follows that feature's Testgen lane without waiting for the others, and a handoff is wired as soon as both its features are built. |
 | Jacquard epoch | A source-owned unit of construction that can participate in multiple jobs. |
 | Position | One operator occurrence within an addressed lane. A new attempt preserves the position. |
 | Ticket | Identity of one dispatch, including run, caller, position, attempt and current revisions. |

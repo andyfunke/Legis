@@ -58,24 +58,22 @@ def product(path):
             and not name.endswith(('.test.ts', '.test.tsx', '.d.ts')))
 
 
-def module_of(path):
-    """The name a key is made from: the file's place in its repository, else its full path.
-
-    Two files of the same name must not share keys. Once laid, a key travels in its marker."""
-    path = Path(path).resolve()
-    for folder in path.parents:
-        if (folder/'.git').exists():
-            return f'{folder.name}/{path.relative_to(folder).as_posix()}'
-    return path.as_posix()
-
-
 def check(key):
     return hashlib.sha256(key.encode()).hexdigest()[:8]
 
 
-def new_key(module, function, kind, number, hashing):
-    name = hashlib.sha256(f'{module}\n{function}\n{kind}\n{number}'.encode()).hexdigest()[:32]
-    return hashing.mint('sg', 'canary', name)['key'].split(':')[1]
+def home_of(key):
+    """The file a marker's key belongs to: the key as far as its file's own four digits."""
+    groups = re.findall('....', key)
+    at = next((i for i, g in enumerate(groups) if g[0] == 'f'), None)
+    return None if at is None else ''.join(groups[:at + 1])
+
+
+def next_under(stem, digit, keys_seen):
+    """The next unused number of one kind under a stem."""
+    at = len(stem)
+    return max((int(k[at + 1:at + 4], 16) for k in keys_seen if k.startswith(stem + digit)),
+               default=0) + 1
 
 
 def lines_of(text):
@@ -277,18 +275,20 @@ def place(original, suffix, marks):
     return bom + ''.join(lines)
 
 
-def lay(text, suffix, module, keep=None, hashing=None, named=None, reserved=()):
+def lay(text, suffix, home=None, named=None):
     """(marked text, placements, gaps). Laying twice gives the same text.
 
-    `named` gives keys by (function, kind, number), for a file whose markers were just rewritten.
-    `reserved` keys belong to another file and are not used, as when a marked file was copied."""
-    hashing = hashing or keys.supergit()
+    `home` is the hex of the file's own key without its trailing zeros; a marker's key is that,
+    its function and its number there. A marker that came from another file or function gets a key
+    here. `named` gives keys by (function, kind, number), for a file whose markers were just
+    rewritten. Without `home` the file keeps the one its markers name."""
     try:
         original, found = read(text, suffix)
     except Damaged:
         original, found = clean(text, suffix), []
-    if keep is None:
-        keep = {position: key for key, position, _ in found}
+    keep = {position: key for key, position, _ in found}
+    seen = [k for k in [*keep.values(), *(named or {}).values()] if k]
+    home = home or next((h for h in map(home_of, seen) if h), None)
     bom = '\ufeff' if original.startswith('\ufeff') else ''
     body = original[len(bom):]
 
@@ -303,7 +303,9 @@ def lay(text, suffix, module, keep=None, hashing=None, named=None, reserved=()):
             sites, gaps = typescript_sites(original, suffix)
     except (SyntaxError, ValueError):
         return refused('does not parse')
-    taken, chosen, counts, per = set(reserved), [], {}, {}
+    if not home:
+        return refused('no key for this file')
+    chosen, counts, per, functions, taken = [], {}, {}, {}, set()
     for site in sites:
         function = site['function']
         per[function] = per.get(function, 0) + 1
@@ -311,23 +313,23 @@ def lay(text, suffix, module, keep=None, hashing=None, named=None, reserved=()):
             gaps.append(dict(function=function, kind=site['kind'], line=site['line'], why='limit'))
             continue
         chosen.append(site)
-        if keep.get(site['position']) not in (None, *reserved):
-            site['key'] = keep[site['position']]
-            taken.add(site['key'])
+        which = (function, site['kind'])
+        counts[which] = counts.get(which, 0) + 1
+        for old in (keep.get(site['position']), (named or {}).get((*which, counts[which]))):
+            stem = old and old[:len(home) + 4]
+            if old and old not in taken and stem[:-3] == home + 'd' and functions.get(
+                    function, stem if stem not in functions.values() else None) == stem:
+                functions[function] = stem
+                site['key'] = old
+                taken.add(old)
+                break
     for site in chosen:
-        which = (site['function'], site['kind'])
-        counts[which] = number = counts.get(which, 0) + 1
-        wanted = (named or {}).get((*which, number))
-        if 'key' not in site and wanted and wanted not in taken:
-            site['key'] = wanted
-            taken.add(wanted)
         if 'key' not in site:
-            key = new_key(module, *which, number, hashing)
-            while key in taken:
-                number += 1
-                key = new_key(module, *which, number, hashing)
-            site['key'] = key
-            taken.add(key)
+            used = [*seen, *taken]
+            stem = functions.setdefault(site['function'],
+                                        f"{home}d{next_under(home, 'd', used):03x}")
+            site['key'] = f"{stem}c{next_under(stem, 'c', used):03x}".ljust(20, '0')
+            taken.add(site['key'])
     out = place(original, suffix, [(s['key'], s['position'], None) for s in chosen])
     try:
         if suffix == '.py':
@@ -356,15 +358,14 @@ def save(path, text):
     os.replace(temp, path)
 
 
-def relay(path, hashing=None, named=None, taken=()):
+def relay(path, home=None, named=None):
     """Lay a file again after a worker wrote it, keeping the keys of the markers still in it."""
     path = Path(path)
     try:
         text = load(path)
     except UnicodeDecodeError:
         return [], [dict(function=None, kind=None, line=1, why='not utf-8')]
-    out, placements, gaps = lay(text, path.suffix, module_of(path.resolve()), hashing=hashing,
-                                named=named, reserved=frozenset(taken))
+    out, placements, gaps = lay(text, path.suffix, home, named)
     if out != text:
         save(path, out)
     return [dict(p, file=str(path)) for p in placements], gaps
@@ -740,8 +741,12 @@ def main(argv):
         only, args = {args[at + 1]}, args[:at] + args[at + 2:]
     if command == 'lay' and args:
         laid, gaps = 0, []
+        used = [m['key'] for m in scan(args) if m['key']]
         for path, _ in files_under(args):
             placements, found = relay(path)
+            if any(g['why'] == 'no key for this file' for g in found):
+                placements, found = relay(path, f"f{next_under('', 'f', used):03x}")
+            used += [p['key'] for p in placements]
             laid += len(placements)
             gaps += [dict(g, file=str(path)) for g in found]
         print(json.dumps(dict(laid=laid, gaps=gaps)))

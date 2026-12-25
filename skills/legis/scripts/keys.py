@@ -1,8 +1,8 @@
 """The one resolver for spec pieces, Patron doctrine and Legis scripts.
 
 Keys follow Supergit (supergit/scripts/supergit/hashing.py, loaded from the pinned Patron, not
-reimplemented): a stable key names an item, the revision is the SHA-256 of its content, and a
-reference is key@revision. A reference whose content no longer matches is refused.
+reimplemented): a key says where an item sits in the tree, the revision is the SHA-256 of its
+content, and a reference is key@revision. A reference whose content no longer matches is refused.
 
 usage: keys.py resolve STORE KEY@REVISION    print one piece
        keys.py run NAME [args ...]           run a listed script, refused if it changed
@@ -13,6 +13,7 @@ import json
 import os
 import re
 import sys
+import threading
 from pathlib import Path
 
 
@@ -33,18 +34,46 @@ def slug(text):
 
 
 class Store:
-    """Content by revision, plus the revision each key currently has."""
+    """Content by revision, and names.jsonl, the one table of the names behind the keys."""
 
     def __init__(self, directory, hashing=None):
         self.root = Path(directory)
         self.hashing = hashing or supergit()
         (self.root/'objects').mkdir(parents=True, exist_ok=True)
+        self.table, self.lock = self.root/'names.jsonl', threading.Lock()
+        lines = self.table.read_text(encoding='utf-8').splitlines() if self.table.is_file() else []
+        self.names = self.hashing.Names(map(json.loads, lines))
+
+    def top(self, namespace):
+        return self.hashing.top(namespace)
+
+    def place(self, parent, kind, name):
+        """The key of a named child, given the next number there if it is new."""
+        with self.lock:
+            known = (parent, kind, name) in self.names
+            return self.names.place(parent, kind, name) if known else \
+                self.write(self.names.place(parent, kind, name), name)
+
+    def write(self, key, name):
+        with self.table.open('a', encoding='utf-8', newline='\n') as handle:
+            handle.write(json.dumps([key, name]) + '\n')
+        return key
+
+    def learn(self, key, name):
+        """Name a key that was numbered elsewhere, as flow.py numbers the markers in a file."""
+        at = self.hashing.position(key)
+        with self.lock:
+            taken = self.names.get((at['parent'], at['kind'], name))
+            if taken not in (None, key):                       # two of one name under one parent
+                name = f"{name} {at['number']}"
+                taken = self.names.get((at['parent'], at['kind'], name))
+            if taken != key:
+                self.write(self.names.learn(key, name), name)
 
     def revision(self, text):
         return self.hashing.revision(dict(text=text))
 
-    def put(self, namespace, kind, name, text):
-        key = self.hashing.mint(namespace, kind, name)['key']
+    def put(self, key, text):
         revision = self.revision(text)
         (self.root/'objects'/revision).write_text(text, encoding='utf-8', newline='')
         return f'{key}@{revision}'
@@ -66,9 +95,12 @@ SCRIPTS = Path(__file__).resolve().parent
 
 
 def script_index(hashing=None):
-    """name -> key@revision for every script, from the files as they are now."""
+    """name -> key@revision for every script, from the files as they are now. A script keeps the
+    number it has in index.json, and a new one takes the next."""
     hashing = hashing or supergit()
-    return {p.name: hashing.mint('legis', 'script', slug(p.name))['key'] + '@'
+    recorded = json.loads((SCRIPTS/'index.json').read_text())
+    names = hashing.Names((r.split('@')[0], n) for n, r in recorded.items())
+    return {p.name: names.place(hashing.top('legis'), 'file', p.name) + '@'
             + hashing.revision(dict(text=p.read_bytes().decode('utf-8')))
             for p in sorted(SCRIPTS.iterdir()) if p.suffix in ('.py', '.mjs')}
 
