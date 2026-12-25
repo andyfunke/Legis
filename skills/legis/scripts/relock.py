@@ -9,8 +9,8 @@ it can be tested at once; give a scratch copy. Unchanged documents come from it.
 Each Patron is pinned at the clone's HEAD. `horus` rewrites Horus's pin-lock.json for Legis; commit
 that before `chiron`. `chiron` copies skills/horus from the Horus commit and rewrites the lock,
 the compendium index, the universe template (with the hashes of the rail and the doctrine
-index) and pantheon.json. A new script under
-skills/legis/scripts is added. A Patron no longer in pantheon.json leaves the other files too. Commit order: Legis, horus, chiron-constellation.
+index) and pantheon.json. A new script of Legis
+or Horus is added. A Patron no longer in pantheon.json leaves the other files too. Commit order: Legis, horus, chiron-constellation.
 """
 import argparse
 import hashlib
@@ -44,8 +44,8 @@ def write(path, value):
     Path(path).write_bytes((json.dumps(value, indent=2) + '\n').encode())
 
 
-def scripts(clone, commit):
-    listed = git(clone, 'ls-tree', '--name-only', commit, SCRIPTS + '/').decode().split()
+def scripts(clone, commit, folder=SCRIPTS):
+    listed = git(clone, 'ls-tree', '--name-only', commit, folder + '/').decode().split()
     return [p for p in listed if p.endswith(('.py', '.mjs', '.json', '.md'))]
 
 
@@ -131,11 +131,11 @@ def pin_chiron(chiron, legis, horus, also=()):
             for table in index['modules'][name].values():
                 if isinstance(table, dict):
                     table.pop(relative, None)
-        if name == 'legis':
-            for source in scripts(clone, commit):
-                relative = source[len('skills/legis/'):]
+        if name in ('legis', 'horus'):
+            for source in scripts(clone, commit, f'skills/{name}/scripts'):
+                relative = source[len(f'skills/{name}/'):]
                 module['files'].setdefault(relative, dict(
-                    path='references/patrons/legis/' + relative, repository_path=source))
+                    path=f'references/patrons/{name}/{relative}', repository_path=source))
         for relative, item in module['files'].items():
             if item.get('commit') or item.get('repo', module['repo']) != module['repo']:
                 continue                                       # another Patron's file, pinned there
