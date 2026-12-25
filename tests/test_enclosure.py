@@ -19,7 +19,7 @@ def scope(spec, name):
     book = mechanical.opened(store, 'card:' + name)
     rows = enclosure.Rows(book, name)
     cases = [tuple(e['run']) if rows.kept else (tuple(e['run'][-1]),) for e in book['examples']]
-    return book, rows, enclosure.rivals(book, name, rows), list(dict.fromkeys(cases))
+    return book, rows, enclosure.rivals(book, name, rows), [*{repr(c): c for c in cases}.values()]
 
 
 def named(wrong, found, *endings):
@@ -34,6 +34,12 @@ class Enclosure(unittest.TestCase):
             found = enclosure.enclose(rows, wrong, cases)
             self.assertEqual({*found['endings'].values()}, {'told'}, name)
             self.assertEqual(len(found['endings']), len(wrong))
+
+    def test_rows_about_tables_lists_and_text_close_too(self):
+        for name in ('Name', 'Pick', 'Store'):
+            _, rows, wrong, cases = scope('drawer', name)
+            found = enclosure.enclose(rows, wrong, cases)
+            self.assertEqual({*found['endings'].values()}, {'told'}, name)
 
     def test_what_no_input_tells_apart_is_proven_so(self):
         _, rows, wrong, cases = scope('parking', 'Duration')

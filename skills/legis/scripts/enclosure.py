@@ -16,6 +16,7 @@ Every wrong version ends as `told` (a test tells it apart), `proven` (every inpu
 `same` (the same in every kind of state, listed by name because that is not a proof) or `open`.
 The enclosure is closed when none is open.
 """
+import ast
 import bisect
 import heapq
 import itertools
@@ -329,7 +330,7 @@ def rivals(book, name, rows):
                 lines=sorted(rows.ops[n]['lines'], key=lambda line: line not in asked))})))
     made = [*one, *((words, None, code) for words, code in whole)]
     if rows.opening:                                            # one that can't even open shows nothing about a row
-        opens = lambda r: Alone(rows, r[2] if r[1] is None else rows.source({r[1]: r[2]}))((rows.opening, 1))[0][0] != 'refuses'
+        opens = lambda r: Alone(rows, r[2] if r[1] is None else rows.source({r[1]: r[2]}))(started(rows, rows.opening, 1))[0][0] != 'refuses'
         made = [r for r in made if r[1] not in {h for _, _, hs, _ in rows.blocks[rows.opening] for h in hs} and r[1] is not None or opens(r)]
     return made
 
@@ -399,11 +400,14 @@ class Marks:
         odd = lambda near: [*{key(x): x for g in sorted({1, *(n for n in near if n > 0)}) for x in versions.bad(g)}.values(), False]
         self.odd = odd(self.near)
         self.takes = {n: o.get('takes') or [None] * len(o['params']) for n, o in rows.ops.items()}
+        self.typed = {n: {p for p in o['params'] for h in o['holes'] if h[0] == 'TY' and f'type({p})' in h[1]} for n, o in rows.ops.items()}
         self.opens = [n for n in rows.ops if n == rows.opening]
         self.names = rows.names
         self.long = {n for n, o in rows.ops.items() if any('for _' in line for line in o['lines'])}
         # what an input or a kept thing is compared with, there or in the operation after it
         asked = [h for h in next(iter(rows.ops.values()))['holes'] + [['ED', code] for code in more]]
+        self.words = sorted({repr(n.value) for h in asked if h[0] in ('ED', 'CA') for n in ast.walk(ast.parse(re.sub(r'^\w+ = ', '', h[1])))
+                             if isinstance(n, ast.Constant) and type(n.value) is str})
         self.edges = {k: numbers(dict(holes=[h for h in asked if h[0] in ('ED', 'RP') or 'min(' in h[1] if k in names(h[1])]))
                       for k in rows.kept}
         self.about = {}
@@ -422,9 +426,10 @@ class Marks:
                      for n, o in rows.ops.items()}
 
     def may(self, name, given):
-        """Whether the rows say anything about this input: without a refusal they speak of lawful whole numbers only."""
-        return not self.said[name] or all(type(v) is int or v in (listed or ()) for v, listed in zip(
-            given, self.takes[name])) and self.said[name](*given) is True
+        """Whether the rows say anything about this input: a wrong kind only where a row refuses one."""
+        fits = all(v in listed if listed else type(v) is int or p in self.typed[name] for p, v, listed in zip(
+            self.rows.ops[name]['params'], given, self.takes[name]))
+        return fits and (not self.said[name] or self.said[name](*given) is True)
 
     def kinds(self, env):
         """The kind of state this is: where each kept thing lies among the numbers it is compared with."""
@@ -436,6 +441,11 @@ class Marks:
             return at * 2 + (at < len(edges) and edges[at] == value)
         if type(value) is tuple:
             return 'many', self.kind(len(value), edges), key(value[-1:])
+        if type(value) in (dict, list):                             # none, one or several, and what came last
+            last = [*(value.values() if type(value) is dict else value)][-1:]
+            held = repr(value) if self.words else ''                 # and which of the words the rows ask for are in it
+            return type(value).__name__, min(len(value), 2), tuple(w for w in self.words if w in held), *(
+                self.kind(v, edges) if type(v) in (int, dict, list) else type(v).__name__ for v in last)
         return key(value)
 
     def steps(self, env, *others):
@@ -456,6 +466,11 @@ class Marks:
         return 1 + sum(max(v, 0) for v in step[1:] if type(v) is int) * (step[0] in self.long)
 
 
+def started(rows, name, seed):
+    """The step that opens the feature; an opening that takes nothing is one step for every seed."""
+    return (name, seed)[:1 + bool(rows.ops[name]['params'])]
+
+
 def tree(rows, marks, seed):
     """One blind tree's run: numbers the rows name, their neighbours, others between, now and then a wrong kind."""
     draw = random.Random(seed)
@@ -470,7 +485,7 @@ def tree(rows, marks, seed):
             return draw.choice(near)
         return draw.randint(0, 5) if r < .75 else draw.randint(-1, 2 * max(near)) if name not in marks.long else int(
             max(near) ** draw.random() ** 2)
-    steps = [(n, draw.choice([0, 1, seed, marks.top])) for n in marks.opens]
+    steps = [started(rows, n, draw.choice([0, 1, seed, marks.top])) for n in marks.opens]
     for _ in range(draw.randint(1, 2 * len(marks.names) + 2) if rows.kept else 1):
         name, given = draw.choice(marks.names), []
         for p, listed in zip(rows.ops[name]['params'], marks.takes[name]):
@@ -556,6 +571,9 @@ def _around(rows, marks, name):
     """Every kind of input of an operation that keeps nothing: each number the rows name, those beside, between and
     beyond them, each such distance from one input to the next, and one input of a wrong kind at a time."""
     near, count = marks.near, len(rows.ops[name]['params'])
+    if any(marks.takes[name]):
+        yield from itertools.product(*(listed or near for listed in marks.takes[name]))
+        return
     if count == 1:
         middle = {(a + b) // 2 for a, b in itertools.pairwise(near)}
         many = sorted({*near, *middle, *(k * n for n in near for k in (2, 4))})
@@ -741,7 +759,7 @@ def enclose(rows, wrong, cases=(), cores=None, tell=lambda state: None, stop=lam
                     strike(steps, dead & sieve.alive)
             thrown += len(wrong)
         own, seen = {}, set()                                   # aimed: every kind of state once, all survivors on it
-        nodes = [((n, seed),) for n in marks.opens for seed in (1, 0, marks.top)] or [()] if rows.kept and each else []
+        nodes = [*dict.fromkeys((started(rows, n, seed),) for n in marks.opens for seed in (1, 0, marks.top))] or [()] if rows.kept and each else []
         while nodes:
             states, grown = states + sorted(nodes, key=repr), {}
             for work in [pool.apply_async(_look, (([n], {*sieve.alive}),)) for n in sorted(nodes, key=repr)]:
@@ -759,7 +777,7 @@ def enclose(rows, wrong, cases=(), cores=None, tell=lambda state: None, stop=lam
         todo, flying = deque(), deque()                         # then a survivor for each processor, from where it differs
         for i in sorted(sieve.alive):
             starts = [*own.get(i, {}).values()] if wrong[i][1] is not None else [
-                ((n, seed),) for n in marks.opens for seed in (1, 0, marks.top)] or [()]
+                *dict.fromkeys((started(rows, n, seed),) for n in marks.opens for seed in (1, 0, marks.top))] or [()]
             todo.append((i, starts))
         while todo or flying:
             while todo and len(flying) < cores:

@@ -23,6 +23,11 @@ When       a condition, `otherwise`, or `-` for always. A Transition may repeat:
 Values     (test-grammar/axes.py) number, text `'a'`, sequence `rows[0]`, `rows[:n]`, `rows + (x,)`, `len(rows)`, and record
            `State(picks=picks)`. Only the fields the rows state are judged. A refusal that is returned, not
            raised, is a record too: `Refusal(code='bad_count')`; a condition may ask `type(deck) is Refusal`.
+           Tables and lists: `{**prices, name: cents}`, `prices[name]`, `name in prices`, `prices.get(name, 0)`,
+           `[x for x in items if x.size > 10]`, `sum(x.size for x in items)`, `sorted(items, key=lambda x: x.name)`,
+           `min`, `max`, `any`, `all`, `a if c else b`. Text: `strip`, `lower`, `upper`, `split`, `join`, `replace`,
+           `startswith`, `endswith`. Clock and chance come in as a Given: `now() -> 100`.
+           Telling another feature, a listener, a restart and a rule that calls itself are no rows: they are left open.
 Positive, Adverse twin (the nearest change that must come out differently) and Invariant twin (a harmless
 change that must not): `top_up(500); ride(120) -> 380`, a refusal by its name.
 Witness    where it shows: `val`, `sig` (a refusal) or `state` (a later call), from test-grammar/axes.py.
@@ -38,7 +43,103 @@ FIELDS = ('Row', 'Operation', 'Kind', 'When', 'Declares', 'Positive', 'Adverse t
           'Witness', 'Unresolved', 'Source')
 ALLOWED = (ast.Expression, ast.BinOp, ast.UnaryOp, ast.USub, ast.Add, ast.Sub, ast.Mult, ast.FloorDiv, ast.Mod,
            ast.Compare, ast.cmpop, ast.BoolOp, ast.boolop, ast.Name, ast.Load, ast.Constant,
-           ast.Tuple, ast.Subscript, ast.Slice, ast.Attribute, ast.Call, ast.keyword)
+           ast.Tuple, ast.Subscript, ast.Slice, ast.Attribute, ast.Call, ast.keyword, ast.Not, ast.List, ast.Dict,
+           ast.ListComp, ast.GeneratorExp, ast.DictComp, ast.comprehension, ast.Store, ast.Lambda, ast.arguments, ast.arg,
+           ast.IfExp, ast.Starred)
+SIGNS = {ast.LtE: '<=', ast.GtE: '>=', ast.Eq: '==', ast.NotEq: '!=', ast.Lt: '<', ast.Gt: '>', ast.IsNot: 'is not', ast.Is: 'is',
+         ast.In: 'in', ast.NotIn: 'not in'}
+CALLS = {'len', 'sum', 'min', 'max', 'any', 'all', 'sorted', 'abs', 'list', 'tuple'}
+METHODS = {'strip', 'lower', 'upper', 'split', 'join', 'replace', 'startswith', 'endswith', 'get', 'items', 'keys', 'values'}
+
+
+class Record:
+    """An input that is a record, as a row writes it: `Item(name='a', size=3)`. Its class has the record's name."""
+    _kinds = {}
+
+    def __new__(cls, _name, **fields):
+        return object.__new__(Record._kinds.setdefault(_name, type(_name, (Record,), {})))
+
+    def __init__(self, _name, **fields):
+        self.__dict__.update(fields)
+
+    def __repr__(self):
+        return f"{type(self).__name__}({', '.join(f'{k}={v!r}' for k, v in self.__dict__.items())})"
+
+    def __eq__(self, other):
+        return type(other).__name__ == type(self).__name__ and repr(sorted(self.__dict__.items())) == repr(sorted(other.__dict__.items()))
+
+    __hash__ = None
+
+    def __reduce__(self):                                            # so that it reaches another processor whole
+        return literal, (ast.parse(repr(self), mode='eval').body,)
+
+
+def literal(node):
+    """A value a row writes out. A record in it becomes a Record."""
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id[0].isupper() and not node.args:
+        return Record(node.func.id, **{k.arg: literal(k.value) for k in node.keywords})
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return (list if isinstance(node, ast.List) else tuple)(map(literal, node.elts))
+    if isinstance(node, ast.Dict):
+        return {literal(k): literal(v) for k, v in zip(node.keys, node.values)}
+    return ast.literal_eval(node)
+
+
+def near(value):
+    """A value and the ones beside it: nothing in it, one less, one twice, turned round, each part a little different."""
+    yield value
+    if type(value) is int:
+        yield from (value - 1, value + 1)
+    elif type(value) is str:
+        yield from ('', value + ' ', value.upper(), value.lower(), value[:-1])
+    elif type(value) in (list, tuple):
+        yield from (value[:0], value[:-1], value[::-1], value + value[:1])
+        for i, part in enumerate(value):
+            yield from (value[:i] + type(value)([other]) + value[i + 1:] for other in [*near(part)][1:])
+    elif type(value) is dict:
+        yield {}
+        for k in value:
+            yield {a: b for a, b in value.items() if a != k}
+            yield from ({**value, k: other} for other in [*near(value[k])][1:])
+    elif isinstance(value, Record):
+        for k, part in value.__dict__.items():
+            yield from (Record(type(value).__name__, **{**value.__dict__, k: other}) for other in [*near(part)][1:])
+
+
+def contract(text):
+    """The types and the operations' inputs as the contract declares them: (types, {feature: {operation: {input: kind}}},
+    whether an identifier may be empty)."""
+    from contracts_gen import parse, split_top
+    try:
+        types = parse(text)[0]
+    except (ValueError, AttributeError):                             # plain numbers and text need no such table
+        types = {}
+    takes = {}
+    for r in table(text, 'Port', 'Producer', 'Operations'):
+        for o in split_top(r['Operations'].strip('`'), ';'):
+            name, _, inner = o.partition('(')
+            takes.setdefault(r['Producer'], {})[name] = {a.partition(':')[0].strip(): a.partition(':')[2].strip()
+                                                         for a in split_top(inner.rpartition(')')[0], ',') if ':' in a}
+    return types, takes, not re.search(r'\b[Ii]dentifiers are (?:always )?non-?empty\b', text)
+
+
+def fits(value, kind, types, empty=True):
+    """Whether the contract lets this value be handed over: an input it does not know shows nothing about a row."""
+    if kind.endswith('?'):
+        return value is None or fits(value, kind[:-1], types, empty)
+    if kind.endswith('[]'):
+        return type(value) in (list, tuple) and all(fits(v, kind[:-2], types, empty) for v in value)
+    what, body = types.get(kind, ('', ''))
+    if what == 'enum':
+        return value in body
+    if what == 'record':
+        return type(value).__name__ == kind and all(fits(value.__dict__[f], k, types, empty) for f, k in body if f in value.__dict__)
+    if what == 'alias':
+        return (empty or value != '') and fits(value, body, types, empty)
+    return kind not in PLAIN or type(value) is PLAIN[kind]
+
+
+PLAIN = dict(string=str, int=int, bool=bool, bytes=bytes)
 
 
 def table(text, *names):
@@ -58,11 +159,23 @@ def formula(code, known):
     """The formula as code; ValueError when it uses anything not declared or not allowed."""
     tree = ast.parse(re.sub(r'ceil\((\w+) / (\w+)\)', r'-(-\1 // \2)', code), mode='eval')
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call):                               # a record names its fields; nothing else is called
-            if node.func.id[0].isupper() == bool(node.args):
+        if isinstance(node, ast.Call):                               # a record names its fields
+            if isinstance(node.func, ast.Attribute):
+                if node.func.attr not in METHODS or node.keywords:
+                    raise ValueError
+            elif node.func.id[0].isupper() if node.args else not node.func.id[0].isupper() and node.func.id not in known:
                 raise ValueError
-            known = known | {'len'} | ({node.func.id} if node.func.id[0].isupper() else set())
-        if not isinstance(node, ALLOWED) or isinstance(node, ast.Name) and node.id not in known:
+            elif node.keywords and not node.func.id[0].isupper() and (node.func.id not in ('sorted', 'min', 'max') or {
+                    k.arg for k in node.keywords} - {'key', 'reverse', 'default'}):
+                raise ValueError
+            else:
+                known = known | CALLS | ({node.func.id} if node.func.id[0].isupper() else set())
+        if isinstance(node, (ast.ListComp, ast.GeneratorExp, ast.DictComp)):     # the names it makes for itself
+            known = known | {n.id for g in node.generators for n in ast.walk(g.target) if isinstance(n, ast.Name)}
+        if isinstance(node, ast.Lambda):
+            known = known | {a.arg for a in node.args.args}
+        if not isinstance(node, ALLOWED) or isinstance(node, ast.Name) and node.id not in known or (
+                isinstance(node, ast.Attribute) and node.attr[0] == '_'):
             raise ValueError
     return tree.body
 
@@ -72,15 +185,15 @@ def case(text):
     steps, _, want = text.strip('`').partition(' -> ')
     run = []
     for step in ast.parse(steps).body:
-        inner = step.value.args[0] if step.value.args and isinstance(step.value.args[0], ast.Call) else None
+        inner = step.value.args[0] if step.value.args and isinstance(step.value.args[0], ast.Call) and step.value.args[0].func.id[0].islower() else None
         run.append((step.value.func.id + (f'({inner.func.id})' if inner else ''),
-                    *map(ast.literal_eval, (inner or step.value).args)))
+                    *map(literal, (inner or step.value).args)))
     if re.fullmatch(r'[A-Z]\w+', want) and want not in ('None', 'True', 'False'):
         return tuple(run), ('refuses', want)
     node = ast.parse(want, mode='eval').body
     if isinstance(node, ast.Call):
-        return tuple(run), (node.func.id, tuple(sorted((k.arg, ast.literal_eval(k.value)) for k in node.keywords)))
-    return tuple(run), (type(ast.literal_eval(node)).__name__, ast.literal_eval(node))
+        return tuple(run), (node.func.id, tuple(sorted((k.arg, literal(k.value)) for k in node.keywords)))
+    return tuple(run), (type(literal(node)).__name__, literal(node))
 
 
 def records(rows):
@@ -90,7 +203,8 @@ def records(rows):
         for cell in ('Declares', 'Positive', 'Adverse twin', 'Invariant twin'):
             for part in row.get(cell, '').strip('`').split(' -> '):
                 try:
-                    calls = [n for n in ast.walk(ast.parse(part)) if isinstance(n, ast.Call) and n.keywords]
+                    calls = [n for n in ast.walk(ast.parse(part)) if isinstance(n, ast.Call) and n.keywords
+                             and isinstance(n.func, ast.Name) and n.func.id[0].isupper()]        # sorted(x, key=…) makes none
                 except SyntaxError:
                     continue
                 for n in calls:
@@ -131,19 +245,26 @@ def read(text, scope, settled=()):
         return '{%d}' % (len(op['holes']) - 1)
 
     def side(node):
-        return ast.unparse(node).replace(' ', '')
+        text = ast.unparse(node)
+        return f'({text})' if re.search(r"[\w'\")\]}] [A-Za-z'\"]|, \w+ in ", text) else text.replace(' ', '')
 
     def test(op, code):
         """One hole per comparison, joined by `and` or `or`."""
-        code = re.sub(r'type\((\w+)\) is not (int|str)\b', r'\1 != type_\2', code)
+        code = re.sub(r'type\((\w+)\) is not (int|str|list|dict)\b', r'\1 != type_\2', code)
         code = re.sub(r'type\((\w+)\) is ([A-Z]\w+)', r"\1.kind == '\2'", code)
-        tree = formula(code, op['known'] | {'type_int', 'type_str'})
+        tree = formula(code, op['known'] | {'type_int', 'type_str', 'type_list', 'type_dict'})
         many = isinstance(tree, ast.BoolOp)
         out = []
         for c in tree.values if many else [tree]:
-            if isinstance(c, ast.Name):
-                c = ast.parse(f'{c.id} == True', mode='eval').body
-            sign = re.search(r' (<=|>=|==|!=|<|>|is not|is) ', ast.unparse(c))[1]
+            if isinstance(c, ast.BoolOp):                            # `and` inside `or` is two rows
+                raise ValueError
+            if isinstance(c, ast.UnaryOp) and isinstance(c.op, ast.Not):
+                c = ast.Compare(c.operand, [ast.Eq()], [ast.Constant(False)])
+            if not isinstance(c, ast.Compare):
+                c = ast.Compare(c, [ast.Eq()], [ast.Constant(True)])
+            if len(c.ops) != 1:
+                raise ValueError
+            sign = SIGNS[type(c.ops[0])]
             left, right = side(c.left).replace('.kind', '.__class__.__name__'), side(c.comparators[0])
             out.append(hole(op, 'TY', f'type({left}) not in ({right[5:]},)') if right.startswith('type_') else
                        hole(op, 'ED', f'{left} {sign} {right}'))
@@ -272,6 +393,7 @@ def read(text, scope, settled=()):
         except (ValueError, SyntaxError, KeyError, AttributeError, TypeError, IndexError):
             unread.append((name, scope, f"{name}, {field}: {row.get(field) or 'missing'}"))
     unread += [('', scope, f'{k} is both an operation and a kept thing') for k in kept if k in ops]
+    types, takes, empty = contract(text)
     for name, op in ops.items():
         if not op['gives']:
             unread.append((op['first'], scope, f'{name}: no Calculation row'))
@@ -279,6 +401,16 @@ def read(text, scope, settled=()):
         looped = {line.split(' = ')[0].strip() for line in op['loop']}
         op['takes'] = [next(([g[0] for g, _ in given[c]] for h in op['holes'] for c in given if f'{c}({p})' in h[1]), None)
                        for p in op['params']]                        # an input only an earlier feature reads
+        for i, p in enumerate(op['params']):                         # an input that is no number: the rows' own, and those beside
+            said = [step[1:][i] for e in examples for step in e['run'] if step[0] == name and len(step) > i + 1]
+            said += [n.value for h in op['holes'] if h[0] == 'ED' and re.search(rf'\b{p}\b', h[1]) for n in ast.walk(ast.parse(h[1], mode='eval'))
+                     if isinstance(n, ast.Constant) and type(n.value) is str and type(n.value) in {*map(type, said)}]    # a word a row asks for
+            if op['takes'][i] is None and any(type(v) not in (int, bool, type(None)) for v in said):
+                kind = takes.get(scope, {}).get(name, {}).get(p, '')
+                found = {repr(o): o for v in said for o in near(v) if fits(o, kind, types, empty)}
+                if any(h[0] == 'TY' and f'type({p})' in h[1] for h in op['holes']):
+                    found.update((repr(o), o) for o in (None, 5, True, 1.0, 1.5, 'x', '', b'x', [1], [], {'x': 1}))
+                op['takes'][i] = [*found.values()]
         for thing in [k for k in kept if (op['sets'] or looped) and k not in {*op['sets'], *looped}]:    # what no row sets stays
             op['sets'][thing] = hole(op, 'CA', thing)
         op['lines'] = [*op.pop('checks'), *op.pop('parts'), *(f'{k} = {code}' for k, code in op.pop('sets').items()),

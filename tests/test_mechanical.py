@@ -55,6 +55,23 @@ class Mechanical(unittest.TestCase):
                                   env={**os.environ, 'PYTHONPATH': str(self.at)}, capture_output=True, text=True)
             self.assertEqual(done.returncode, code, done.stderr[-500:])
 
+    def test_rows_about_tables_lists_and_text_get_their_suite(self):
+        self.admit('drawer')
+        for name, module, swap in (('Name', 'name', ("' (2)'", "' (3)'")), ('Pick', 'pick', ('>= least', '> least')),
+                                   ('Store', 'store', ('size < 0', 'size < -1'))):
+            scope = 'card:' + name
+            tree, open_, sieve, _ = self.cases(scope)
+            self.assertEqual((open_, sieve['verdict']), ([], 'closed'), name)
+            (self.at/'record.json').write_text(json.dumps(mechanical.inventory(scope, tree, 'source')))
+            self.run_('write', self.at/'ast', scope, '--cases', self.at/'record.json', '--out', self.at/name)
+            right = mechanical.versions.module(mechanical.opened(self.at/'ast', scope), name)
+            self.assertIn(swap[0], right)
+            for text, code in ((right, 0), (right.replace(*swap), 1)):
+                (self.at/f'{module}.py').write_text(text)
+                done = subprocess.run([sys.executable, '-B', '-m', 'unittest', 'discover', '-s', self.at/name],
+                                      env={**os.environ, 'PYTHONPATH': str(self.at)}, capture_output=True, text=True)
+                self.assertEqual(done.returncode, code, done.stderr[-900:])
+
     def test_a_faulty_row_is_open_by_name_and_goes_on_with_its_key_and_sentence(self):
         self.admit('parking', '150 * ceil(minutes / 30)', '100 * ceil(minutes / 30)')
         _, open_, sieve, _ = self.cases('card:Fee')

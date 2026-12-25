@@ -25,6 +25,7 @@ A host calls perform(frame): one line for every step of this Testgen that Horus 
 import argparse
 import ast
 import hashlib
+import inspect
 import json
 import os
 import pickle
@@ -67,12 +68,32 @@ def seen(call, given, refusal=None):
 '''
 
 
-RECORDS = '''FIELDS = {fields}
+FIELDS = {}                              # the fields the rows state of each record
+
+
+def said(value):
+    """A value written out, so that 1 is not taken for True: a record by the fields the rows state, a word of an
+    enumeration as the word."""
+    name, value = type(value).__name__, getattr(value, 'value', value) if isinstance(value, str) else value
+    if name in FIELDS:
+        return f"{name}({', '.join(f'{f}={said(getattr(value, f, None))}' for f in FIELDS[name])})"
+    if type(value) in (list, tuple):
+        return f"{type(value).__name__}({', '.join(map(said, value))})"
+    if type(value) is dict:
+        return f"{{{', '.join(f'{said(k)}: {said(v)}' for k, v in value.items())}}}"
+    return repr(value)
 
 
 def plain(answer):
-    name, value = answer                    # written out, so that 1 is not taken for True
-    return (name, tuple(f'{{f}}={{getattr(value, f, None)!r}}' for f in FIELDS[name])) if name in FIELDS else answer
+    name, value = answer
+    return answer if name == 'refuses' else said(value)
+
+
+SAID = '\n\n'.join(map(inspect.getsource, (said, plain)))
+RECORDS = '''FIELDS = {fields}
+
+
+{said}
 
 
 class Given:
@@ -82,17 +103,58 @@ class Given:
 '''
 
 
+GIVES = '''def record(name, said):
+    """An input the contract declares as a record. What the rows leave out of it is filled in plainly."""
+    try:
+        contracts = importlib.import_module('contracts')
+        cls = getattr(contracts, name)
+    except (ImportError, AttributeError):
+        return types.SimpleNamespace(**said)
+
+    def plain(kind):
+        if typing.get_origin(kind) is typing.Union:
+            return None
+        kind = typing.get_origin(kind) or kind
+        if isinstance(kind, type) and issubclass(kind, enum.Enum):
+            return next(iter(kind))
+        if dataclasses.is_dataclass(kind):
+            return record(kind.__name__, {{}})
+        return kind() if kind in (str, int, bool, bytes, list, dict) else None
+    return cls(**{{n: said[n] if n in said else plain(k) for n, k in typing.get_type_hints(cls).items()}})
+
+
+{names}
+
+
+'''
+
+
+def recorded(value):
+    """The names of the records in an input."""
+    if isinstance(value, declarants.Record):
+        return {repr(value).partition('(')[0]}.union(*map(recorded, value.__dict__.values()))
+    if isinstance(value, dict):
+        value = [*value, *value.values()]
+    return set().union(*map(recorded, value)) if isinstance(value, (list, tuple)) else set()
+
+
 def compiled(text):
     scope = {}
     exec(text, scope)
     return scope
 
 
-REFUSES, FIELDS = {'refuses'}, {}        # answers that refuse; the fields the rows state of each record
+REFUSES = {'refuses'}                    # answers that refuse
 
 
 def refused(answer):
     return answer[0] in REFUSES
+
+
+def written(answer):
+    """What ask() gives, as plain() writes it."""
+    name, value = answer
+    return answer if name == 'refuses' else said(declarants.Record(name, **dict(value)) if name in FIELDS else value)
 
 
 def ask(call, given):
@@ -220,7 +282,8 @@ def opened(store, scope, settled=()):
     if other:
         raise SystemExit('rows as code are Python, and this is not: ' + ', '.join(other))
     for e in epochs.values():
-        book['ops'].update(e['ops'])
+        book['ops'].update({n: dict(o, takes=[v and [declarants.literal(ast.parse(x, mode='eval').body) for x in v]
+                                              for v in o['takes']]) for n, o in e['ops'].items()})
         book['state'].update({e['name']: e['state']} if e['state'] else {})
     get = lambda key: json.loads(st.get(key))['text']
     FIELDS.update(book['fields']), REFUSES.update(book['refuse'])
@@ -494,10 +557,10 @@ def states(rows, marks, runs):
     """(what is kept, the steps worth taking there) for one state of every kind. Each run is another one and a step."""
     seen = {}
     for run in runs:
-        env, rest = (seen[run[:-1]], run[-1:]) if run[:-1] in seen else (dict(rows.start), run)
+        env, rest = (seen[repr(run[:-1])], run[-1:]) if repr(run[:-1]) in seen else (dict(rows.start), run)
         for name, *given in rest:
             env = rows.keep(rows.run(name, rows.step(name, given, env))[1])
-        seen[run] = env
+        seen[repr(run)] = env                                        # a list or a record has no hash
         yield env, marks.steps(env)
 
 
@@ -562,9 +625,11 @@ def write(book, scope, found, cases, out, whole):
     opening = book['opening']
     modules = sorted({o for t in found['tests'] for o in t['text']})
     full = lambda n: f'self.app.{n}' if opening else f'{module(owner(n))}.{n}'
-    body = HEAD.format(name=name, imports='import importlib\n' + '\n'.join(
+    inputs = sorted(set().union(*(recorded(t['calls']) for t in found['tests'])))
+    body = HEAD.format(name=name, imports=('import dataclasses\nimport enum\nimport importlib\nimport types\nimport typing\n' if inputs else 'import importlib\n') + '\n'.join(
         f'import {module(o)}' for o in modules) + '\n' + (f"from contracts import {', '.join(sorted(book['fields']))}\n" if opening else ''),
-        records=RECORDS.format(fields=book['fields'], given=versions.answers(book)) if opening else '')
+        records=(GIVES.format(names='\n'.join(f"{n} = lambda **said: record('{n}', said)" for n in inputs)) if inputs else '')
+        + (RECORDS.format(fields=book['fields'], said=SAID, given=versions.answers(book)) if opening else ''))
     if any(t['keeps'] for t in found['tests']):
         body += '    def setUp(self):\n' + ''.join(f'        importlib.reload({module(o)})\n' for o in modules)
     rules = book['rules']
@@ -576,7 +641,8 @@ def write(book, scope, found, cases, out, whole):
 
     def line(call_, given, want, acts=()):
         refusal = f', {want[1]!r}' if want[0] == 'refuses' else ''
-        want = (want[0], tuple(f'{f}={v!r}' for f, v in want[1])) if want[0] in FIELDS else want
+        if opening:
+            want = written(want)
         rows = f', {" ".join(acts)!r}' if acts else ''              # named when this step goes red
         asked = f'seen({call_}, {given}{refusal})'
         return f"        self.assertEqual({f'plain({asked})' if opening else asked}, {want!r}{rows})\n"
@@ -606,7 +672,7 @@ def write(book, scope, found, cases, out, whole):
     (out/(stem + '.py')).write_text(body)
     (out/(stem + '.witness.json')).write_text(json.dumps(dict(tests=entries, epoch=dict(
         name=book['name'], keys=book['keys'], rows=rules, state=book['state'].get(book['name'], {}),
-        ops={n: o for n, o in ops.items() if o['owner'] == book['name']})), indent=1))
+        ops={n: dict(o, takes=[v and [*map(repr, v)] for v in o['takes']]) for n, o in ops.items() if o['owner'] == book['name']})), indent=1))
 
 
 def inventory(scope, tree, source):

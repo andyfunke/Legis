@@ -14,7 +14,12 @@ def bad(good):
     return True, float(good), good + 0.5, str(good), '', b'5', None, [good], [], {'a': good}
 
 
+WANTS = {'int': (), 'str': ('text', 'empty text'), 'list': ('a list', 'an empty list'), 'dict': ('a record',)}
 TURN = {'>': ('>=', '<'), '>=': ('>', '<='), '<': ('<=', '>'), '<=': ('<', '>=')}
+PAIRS = {'min': 'max', 'max': 'min', 'any': 'all', 'all': 'any'}
+ASKS = {ast.Lt: '<', ast.LtE: '<=', ast.Gt: '>', ast.GtE: '>=', ast.Eq: '==', ast.NotEq: '!=', ast.Is: 'is', ast.IsNot: 'is not',
+        ast.In: 'in', ast.NotIn: 'not in'}
+AGAINST = {'==': '!=', '!=': '==', 'is': 'is not', 'is not': 'is', 'in': 'not in', 'not in': 'in'}
 SIGN = {ast.Add: '+', ast.Sub: '-', ast.Mult: '*', ast.FloorDiv: '//', ast.Mod: '%'}
 
 
@@ -27,6 +32,13 @@ def source(name, op, holes=None, params=None, before='', lines=None):
     return f"def {name}({', '.join(params or op['params'])}):\n" + ''.join(f'    {b}\n' for b in body)
 
 
+RECORD = '''class NAME:
+    def __init__(self, **fields): self.__dict__.update(fields)
+    def __repr__(self): return 'NAME(' + ', '.join(f'{k}={v!r}' for k, v in self.__dict__.items()) + ')'
+    def __eq__(self, other): return type(other).__name__ == 'NAME' and repr(sorted(self.__dict__.items())) == repr(sorted(other.__dict__.items()))
+'''
+
+
 def module(book, owner, holes=None, swap=None):
     """A feature's whole module. swap: operation -> how its source is written differently."""
     ops, kept = {n: o for n, o in book['ops'].items() if o['owner'] == owner}, book['state'].get(owner, {})
@@ -35,7 +47,7 @@ def module(book, owner, holes=None, swap=None):
     for i, code in (holes or {}).items():
         codes[i] = code
     shared = [f"global {', '.join(kept)}"] * bool(kept)
-    return ''.join(f'class {n}:\n    def __init__(self, **fields): self.__dict__.update(fields)\n' for n in book['fields']) + ''.join(
+    return ''.join(RECORD.replace('NAME', n) for n in book['fields']) + ''.join(
         f"def {n}(*given):\n    return next(a for g, a in [{', '.join(f'({g!r}, {record(a)})' for g, a in cases)}] if g == given)\n"
         for n, cases in given.items()) + ''.join(f"{n} = {None if book['opening'] else code.format(*codes)}\n" for n, code in kept.items()) + '\n'.join(source(
         n, dict(o, lines=shared + (swap or {}).get(n, {}).get('lines', o['lines'])), holes,
@@ -74,7 +86,7 @@ def calculation(code, params):
             a, b, sign = text(node.left), text(node.right), SIGN[type(node.op)]
             yield f'only {a} is used', put(a)
             yield f'only {b} is used', put(b)
-            if isinstance(node.right, ast.Tuple):                    # reorder and dup, from test-grammar/axes.py
+            if isinstance(node.right, (ast.Tuple, ast.List)):        # reorder and dup, from test-grammar/axes.py
                 yield f'{b} goes to the front', put(f'{b} + {a}')
                 yield f'{b} is added twice', put(f'{a} + {b} + {b}')
                 continue
@@ -83,8 +95,49 @@ def calculation(code, params):
                 yield 'the two sides swapped', put(f'({b}) - ({a})')
             if sign in '+-':
                 yield f'{b} is used twice', put(f'({a}) {sign} ({b}) {sign} ({b})')
+        elif isinstance(node, ast.Compare) and len(node.ops) == 1:
+            sign = ASKS[type(node.ops[0])]
+            for other in TURN.get(sign) or (AGAINST[sign],):
+                yield f'{sign} becomes {other}', put(f'{text(node.left)} {other} {text(node.comparators[0])}')
+        elif isinstance(node, ast.IfExp):
+            a, b, c = text(node.body), text(node.orelse), text(node.test)
+            for words, new in ((f'always {a}', a), (f'always {b}', b), ('the two change places', f'{b} if {c} else {a}')):
+                yield words, put(new)
+        elif isinstance(node, (ast.ListComp, ast.GeneratorExp, ast.DictComp)):
+            for g in node.generators:
+                for i, test in enumerate(g.ifs):
+                    was, g.ifs[i] = g.ifs[i], ast.Constant(True)
+                    yield f'{text(test)} is not asked', put(text(node))
+                    g.ifs[i] = was
+        elif isinstance(node, ast.Dict) and None in node.keys:       # {**table, key: value}
+            old = ', '.join('**' + text(v) for k, v in zip(node.keys, node.values) if k is None)
+            new = ', '.join(f'{text(k)}: {text(v)}' for k, v in zip(node.keys, node.values) if k is not None)
+            yield 'nothing is put in', put('{' + old + '}')
+            yield 'everything else is lost', put('{' + new + '}')
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            if node.func.attr in ('strip', 'lower', 'upper'):
+                yield f'without {node.func.attr}', put(text(node.func.value))
+            elif node.func.attr in ('startswith', 'endswith'):
+                yield f'anywhere instead of {node.func.attr}', put(f'{text(node.args[0])} in {text(node.func.value)}')
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in (*PAIRS, 'sorted', 'sum'):
+            name, given = node.func.id, text(node.args[0])
+            if name == 'sorted':
+                back = any(k.arg == 'reverse' for k in node.keywords)
+                rest = ''.join(f', {k.arg}={text(k.value)}' for k in node.keywords if k.arg != 'reverse')
+                yield 'not sorted', put(f'list({given})')
+                yield 'sorted the other way', put(f"sorted({given}{rest}{'' if back else ', reverse=True'})")
+            elif name == 'sum':
+                yield 'the last one is left out', put(f'sum([*({given})][:-1])')
+                yield 'the largest instead of all', put(f'max([*({given})], default=0)')
+            else:
+                yield f'{name} becomes {PAIRS[name]}', put(PAIRS[name] + code[node.func.end_col_offset:node.end_col_offset])
     whole = ast.parse(code, mode='eval').body
-    if isinstance(whole, ast.Call):                                  # a record: fields that get each other's value, or none
+    if isinstance(whole, ast.Call) and isinstance(whole.func, ast.Name) and whole.func.id[0].isupper():
+        pass
+    elif isinstance(whole, (ast.ListComp, ast.List, ast.Dict, ast.DictComp, ast.Compare, ast.IfExp, ast.JoinedStr)) or isinstance(
+            whole, ast.Call) and (isinstance(whole.func, ast.Attribute) or whole.func.id in ('sorted', 'any', 'all', 'list', 'tuple')):
+        return
+    if isinstance(whole, ast.Call) and whole.func.id[0].isupper():                                  # a record: fields that get each other's value, or none
         values = {k.arg: text(k.value) for k in whole.keywords}
         made = lambda new: f"{text(whole.func)}({', '.join(f'{k}={v}' for k, v in {**values, **new}.items())})"
         for one, two in zip(values, [*values][1:] + [*values][:1]):
@@ -120,9 +173,9 @@ def changes(op, half, below, kept=()):
                 (f'refuses as {e}', 'raise ' + e) for e in ('ValueError', 'TypeError') if e not in code] + [
                 (f'answers {w}', w) for w in sorted({h[1] for h in op['holes'] if h[0] == 'RE' and h[1] != code and h[1] > 'return'})]
         elif kind == 'TY':
-            p, own = code[5:code.index(')')], code.endswith('(int,)')
+            p, own = code[5:code.index(')')], WANTS[code[code.index('(', 5) + 1:-2]] if '(int,)' not in code else ()
             made = [(words + ' is accepted', f'{code} and not ({test.format(p=p)})')
-                    for words, test in KINDS.items() if own or 'text' not in words] + [('what is asked for is refused', 'True')]
+                    for words, test in KINDS.items() if words not in own] + [('what is asked for is refused', 'True')]
         elif kind == 'VA':
             n, flip = int(code) if code.isdigit() else None, {'True': 'False', 'False': 'True'}.get(code)
             made += [('left out', 'None')] * (code != 'None') + [(f'becomes {v}', v) for v in sorted(
@@ -144,13 +197,17 @@ def changes(op, half, below, kept=()):
                      ('refuses past the limit', f'({inner} if {inner} <= {top} else [][0])')]
             made += [('the limit starts early', f'({inner} if {inner} < {below} else {top})')]
         else:
-            left, sign, right = code.split(' ')
+            asked = ast.parse(code, mode='eval').body
+            sign = ASKS[type(asked.ops[0])]
+            left, right = code.split(' ')[::2] if code.count(' ') == 2 else (f'({ast.unparse(asked.left)})', f'({ast.unparse(asked.comparators[0])})')
             made = [('never applies', 'False'), ('always applies', 'True')]
             if sign in TURN:
                 made += [(f'{sign} becomes {s}', f'{left} {s} {right}') for s in TURN[sign]]
-            if re.search('[%*/]', left):
+            if sign in ('in', 'not in'):
+                made.append((f'{sign} becomes {AGAINST[sign]}', f'{left} {AGAINST[sign]} {right}'))
+            if re.search('[%*/]', left) or re.search(r'\bfor\b|\.\w+\(|\b(any|all|sum|min|max|sorted)\(', left):
                 made += [(w, f'{new} {sign} {right}') for w, new in calculation(left, op['params'])]
-            if sign != 'is' and right not in ('True', 'False', '()') and right[0] != "'":
+            if sign in (*TURN, '==', '!=') and re.fullmatch(r'-?\d+|[a-z_]\w*|len\(\w+\)', right):
                 made += [(f'the edge moves by {d}', f'{left} {sign} {right} {d}') for d in ('- 1', '+ 1')]
         for words, new in made:
             yield i, f"{rule}: `{' = '.join([*name, code])}` {words}", new
@@ -207,8 +264,8 @@ def remembers(name, text):
     return f'{name} remembers an old answer', text.replace(f'def {name}(', f'def _{name}(') + f"""
 _old = {{}}
 def {name}(*given):
-    if given not in _old: _old[given] = _{name}(*given)
-    return _old[given]
+    if repr(given) not in _old: _old[repr(given)] = _{name}(*given)
+    return _old[repr(given)]
 """
 
 
