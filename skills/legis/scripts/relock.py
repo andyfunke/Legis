@@ -79,8 +79,11 @@ def pin_chiron(chiron, legis, horus, also=()):
     chiron, ref = Path(chiron), Path(chiron)/REF
     clones = dict(legis=legis, horus=horus, **dict(also))
     commits = {name: head(clone) for name, clone in clones.items()}
-    for source in git(horus, 'ls-tree', '-r', '--name-only', commits['horus'],
-                      'skills/horus/').decode().split():
+    listed = git(horus, 'ls-tree', '-r', '--name-only', commits['horus'], 'skills/horus/').decode().split()
+    for path in (chiron/'skills/horus').rglob('*'):
+        if path.is_file() and path.relative_to(chiron).as_posix() not in listed:
+            path.unlink()                                      # a file that was removed
+    for source in listed:
         target = chiron/source
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(git(horus, 'show', f"{commits['horus']}:{source}"))
