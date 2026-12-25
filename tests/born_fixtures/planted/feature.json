@@ -1,1 +1,0 @@
-{"name": "planted", "mode": "new", "tests": "tests", "source": ["src"], "modules": ["pkg/calc.py"], "witness": "witness.json", "expected": ["test_calc.Good.test_missing_case"], "cases": ["adds two numbers", "a case nobody wrote"]}

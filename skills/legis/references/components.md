@@ -16,7 +16,7 @@
 | Ticket | Identity of one dispatch, including run, caller, position, attempt and current revisions. |
 | Ada Lovelace | Interprets the active job, binds operands, orders dependencies, selects a guarded continuation and admits job completion. |
 | Jacquard | Binds source duties, controls, owners, witnesses and recipient contracts. |
-| Triple Hecate | Enumerates, once, the cases Testgen must cover. No other job calls it. |
+| Triple Hecate | Writes, once, the feature's test suite as English sentences. No other job calls it. |
 | Trismegistus (Megistus) | Tests crossings in both directions and judges six gates on the current claim. |
 | Janus | Resolves material rival interpretations. |
 | Canary | Registers expected observations, observes actual consumption and reconciles the matrix. |

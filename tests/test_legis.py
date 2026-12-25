@@ -23,7 +23,7 @@ class TestLegis(unittest.TestCase):
 
     def test_rejoin(self):
         rail = compile_rail(self.m)
-        node = next(n for n in rail["nodes"] if n["scope"] == "card:reader" and n.get("gate") == "test")
+        node = next(n for n in rail["nodes"] if n["scope"] == "card:reader" and n.get("gate") == "plan")
         caller = dict(identity=rail["identity"], operator=node["operator"],
                       address=node["address"], ticket="t1", attempt=7)
         self.m["healing"] = dict(run="repair-1", caller=caller, owner="producer",
@@ -73,7 +73,7 @@ class TestLegis(unittest.TestCase):
                     and n["operator"] == "megistus.lower_code")
         scopes = {index[a]["scope"] for a in ancestors(code["address"])}
         self.assertEqual(scopes, {"card:reader"})
-        self.assertIn("megistus.test_gate",
+        self.assertIn("horus.born",
                       [index[a]["operator"] for a in ancestors(code["address"])])
         self.assertEqual(rail["after"]["Wiring"], [code["job"]])
         self.assertEqual(rail["follows"], {code["job"]: "Testgen"})
@@ -92,8 +92,8 @@ class TestLegis(unittest.TestCase):
             testgen, build = ([n for n in rail["nodes"] if n["job"] == j and n["scope"] == "card:" + card]
                               for j in ("Testgen", "Build"))
             self.assertEqual([n["operator"] for n in testgen][:3],
-                             ["horus.swarm_dispatch", "hecate.enumerate", "megistus.testgen"])
-            self.assertEqual(testgen[-1]["operator"], "megistus.test_gate")
+                             ["horus.swarm_dispatch", "hecate.enumerate", "horus.born"])
+            self.assertEqual([n["operator"] for n in testgen][3:], ["megistus.testgen", "horus.born"])
             self.assertEqual(build[0]["requires"], [testgen[-1]["address"]])
         node = next(n for n in rail["nodes"] if n["scope"] == "card:reader" and n.get("gate"))
         caller = dict(identity=rail["identity"], operator=node["operator"],

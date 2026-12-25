@@ -1,1 +1,0 @@
-{"name": "patchplant", "mode": "patch", "tests": "tests", "source": ["src"], "modules": ["pkg/calc.py"], "witness": "witness.json"}

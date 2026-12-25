@@ -18,8 +18,9 @@ DIR/canary.sqlite as an expected read that did not match or did not happen.
 PLAN.json: {"features": [{"name": NAME, "tests": DIR, "source": [DIR, ...],
             "modules": ["pkg/x.py"], "after": [NAME], "spec": SLICE_FILE, "keys": [KEY], "workspace": DIR, "born": BORN_REPORT_JSON}],
             "edges": [[FROM, TO]], "advisories": [...]}
-"born" is optional: the report born.py wrote for the feature. A test without an accepted mark is
-'unmarked', raises a Canary and keeps the report from being green.
+"born" is optional: the gate record Horus kept for the feature (testgen.py). A test that is not
+ADMITTED there is 'unmarked', raises a Canary and keeps the report from being green. A sentence of
+the English suite with no admitted test is listed as open, by its number and words, and is not green.
 The root suite is a feature too (name it ROOT). `source` is overlaid in order, the feature's own
 folder last. Each edge is checked by importing both ends' modules together.
 "workspace" is optional: its contents are laid in the temporary root beside source/ (src/ for
@@ -219,19 +220,22 @@ def wiring(edge, features):
 
 
 def attach_born(plan, rows):
-    """Each row of a feature whose plan names a born report says what its mark is. A test with no
-    accepted mark is 'unmarked': the report cannot be green with one. Features without a "born"
-    key are untouched. No test is run here."""
+    """Each row of a feature whose plan names a gate record says what its mark is. A test that was
+    not admitted is 'unmarked': the report cannot be green with one. A sentence no admitted test
+    lowers gets a row of its own. Features without a "born" key are untouched. No test is run here."""
     marks = {}
     for feature in plan['features']:
         if feature.get('born'):
             found = json.loads(Path(feature['born']).read_text())
             marks[feature['name']] = {m['test']: m for m in found['marks']}
+            rows += [dict(feature=feature['name'], test=f"{s['number']} {s['title']}", status='not_run',
+                          error='open sentence: no admitted test. ' + '; '.join(s['why']), file=None,
+                          line=None, key=f"{feature['name']}/{s['number']}@{s['case'][:16]}",
+                          spec_keys=feature.get('keys', []), born='open') for s in found['open']]
     for row in rows:
-        if row['feature'] in marks and row['test'] != 'wiring':
+        if row['feature'] in marks and row['test'] != 'wiring' and row.get('born') != 'open':
             mark = marks[row['feature']].get(row['test'])
-            row['born'] = mark['verdict'] if mark and mark['verdict'] in (
-                'BORN_RED', 'BORN_GREEN') else 'unmarked'
+            row['born'] = 'ADMITTED' if mark and mark['verdict'] == 'ADMITTED' else 'unmarked'
     return rows
 
 
@@ -495,7 +499,7 @@ def raised(plan, seen, rows, changes, author):
         if row.get('born') == 'unmarked':
             found[('unmarked', row['feature'], row['test'])] = dict(
                 kind='unmarked', feature=row['feature'], test=row['test'], key=row['key'],
-                by=author, step='central report', error='no accepted born mark', cleared=False)
+                by=author, step='central report', error='turned back by the born filters, or not known to them', cleared=False)
     for row in seen + rows:
         if row['status'] in ('red', 'not_run'):
             kind = 'red' if row['status'] == 'red' else 'missing'
@@ -706,6 +710,7 @@ def report(plan, out, options):
                for s in ('green', 'red', 'hollow', 'not_run')}
     if any('born' in r for r in rows):
         summary['unmarked'] = sum(r.get('born') == 'unmarked' for r in rows)
+        summary['open'] = sum(r.get('born') == 'open' for r in rows)
     result = dict(rows=rows, summary=summary, green=bool(rows) and summary['green'] == len(rows)
                   and not summary.get('unmarked'),
                   advisories=plan.get('advisories', []), **record)

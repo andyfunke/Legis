@@ -178,13 +178,33 @@ class Report(unittest.TestCase):
         report.freeze(self.plan, self.dir/'out')
         path = self.dir/'b/tests/test_twice.py'
         path.write_text(path.read_text().replace('double(2), 4', 'double(3), 6'))
-        self.plan['edits'] = [dict(file=str(path), by='judge-7', step='test_gate')]
+        self.plan['edits'] = [dict(file=str(path), by='judge-7', step='build_gate')]
         found = self.run_report(propose=False)
         got = sorted((c['kind'], c['feature'], c['by'], c['step']) for c in found['canaries'])
-        self.assertEqual(got, [('changed', 'b', 'judge-7', 'test_gate'),
+        self.assertEqual(got, [('changed', 'b', 'judge-7', 'build_gate'),
                                ('red', 'a', 'coder', 'central report')])
         self.assertTrue(all(c['key'] for c in found['canaries']))
         self.assertIn('Canaries (2)', (self.dir/'out/report.md').read_text())
+
+    def test_only_admitted_tests_and_no_open_sentence_make_a_green_report(self):
+        self.green_pair()
+        record = self.dir/'a-born.json'
+        def run(marks, left):
+            record.write_text(json.dumps(dict(marks=marks, open=left)))
+            self.plan['features'][0]['born'] = str(record)
+            return self.run_report(propose=False)
+        names = [r['test'] for r in self.run_report(propose=False)['rows'] if r['feature'] == 'a']
+        good = [dict(test=n, verdict='ADMITTED') for n in names]
+        found = run(good, [])
+        self.assertTrue(found['green'], found['summary'])
+        self.assertEqual((found['summary']['unmarked'], found['summary']['open']), (0, 0))
+        found = run([dict(m, verdict='CORPSE') for m in good], [])
+        self.assertFalse(found['green'])
+        self.assertEqual(found['summary']['unmarked'], len(good))
+        found = run(good, [dict(number='P02', title='a late add', case='c'*64, why=['no test'])])
+        self.assertFalse(found['green'])
+        row, = [r for r in found['rows'] if r.get('born') == 'open']
+        self.assertEqual((row['test'], row['status']), ('P02 a late add', 'not_run'))
 
     def test_workspace_files_sit_above_the_tests_and_a_red_names_its_source_line(self):
         self.feature('w', 'words', 'word', 'def word():\n    raise ValueError("boom")\n',

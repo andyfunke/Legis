@@ -7,7 +7,7 @@ REFERENCES = Path(__file__).resolve().parents[1]/'skills/legis/references'
 BOOK = json.loads((REFERENCES/'Legis.json').read_text())
 FILE = json.loads((REFERENCES/'contracts.json').read_text())
 KINDS = {'shape', 'spec', 'evidence', 'authority', 'independence', 'order', 'files', 'limits'}
-GATES = ('megistus.test_gate', 'megistus.plan', 'megistus.code', 'megistus.wire_gate',
+GATES = ('megistus.plan', 'megistus.code', 'megistus.wire_gate',
          'megistus.gates')
 
 

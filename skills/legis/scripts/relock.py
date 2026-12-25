@@ -1,12 +1,15 @@
 """Rewrite the version locks after Legis or Horus changed. Reads committed bytes only.
 
-usage: relock.py horus HORUS_CLONE --legis LEGIS_CLONE
+usage: relock.py horus HORUS_CLONE --legis LEGIS_CLONE [--also NAME=CLONE ...]
        relock.py chiron CHIRON_CLONE --legis LEGIS_CLONE --horus HORUS_CLONE --package OLD_PACKAGE
+                 [--also NAME=CLONE ...]
+--also names any other Patron whose own files changed, such as trismegistus=../trismegistus.
 OLD_PACKAGE is what fetch.py wrote from the lock as it was. It is updated in place to the new lock, so
 it can be tested at once; give a scratch copy. Unchanged documents come from it.
 Each Patron is pinned at the clone's HEAD. `horus` rewrites Horus's pin-lock.json for Legis; commit
 that before `chiron`. `chiron` copies skills/horus from the Horus commit and rewrites the lock,
-the compendium index, the universe template and pantheon.json. A new script under
+the compendium index, the universe template (with the hashes of the rail and the doctrine
+index) and pantheon.json. A new script under
 skills/legis/scripts is added. Commit order: Legis, horus, chiron-constellation.
 """
 import argparse
@@ -46,7 +49,7 @@ def scripts(clone, commit):
     return [p for p in listed if p.endswith(('.py', '.mjs', '.json', '.md'))]
 
 
-def pin_horus(horus, legis):
+def pin_horus(horus, legis, also=()):
     path = Path(horus)/'skills/horus/pin-lock.json'
     lock, commit = read(path), head(legis)
     module = lock['skills']['legis']
@@ -60,12 +63,20 @@ def pin_horus(horus, legis):
         module['files'].setdefault(name, dict(repo='Legis', source_path=source))
     for item in module['files'].values():
         item.update(facts(git(legis, 'show', f"{commit}:{item['source_path']}")), git_commit=commit)
+    for name, clone in dict(also).items():
+        module, commit = lock['skills'][name], head(clone)
+        module['commit'] = commit
+        for item in module['files'].values():
+            if 'dependency' in item:                           # another Patron's file, pinned there
+                continue
+            item.update(facts(git(clone, 'show', f"{commit}:{item['source_path']}")),
+                        git_commit=commit)
     write(path, lock)
 
 
-def pin_chiron(chiron, legis, horus):
+def pin_chiron(chiron, legis, horus, also=()):
     chiron, ref = Path(chiron), Path(chiron)/REF
-    clones = dict(legis=legis, horus=horus)
+    clones = dict(legis=legis, horus=horus, **dict(also))
     commits = {name: head(clone) for name, clone in clones.items()}
     for source in git(horus, 'ls-tree', '-r', '--name-only', commits['horus'],
                       'skills/horus/').decode().split():
@@ -95,6 +106,8 @@ def pin_chiron(chiron, legis, horus):
                 module['files'].setdefault(relative, dict(
                     path='references/patrons/legis/' + relative, repository_path=source))
         for relative, item in module['files'].items():
+            if item.get('commit') or item.get('repo', module['repo']) != module['repo']:
+                continue                                       # another Patron's file, pinned there
             data = git(clone, 'show', f"{commit}:{item['repository_path']}")
             item.update(facts(data))
             contents[item['sha256']] = data
@@ -133,6 +146,10 @@ def pin_chiron(chiron, legis, horus):
     write(ref/'constellation-lock.json', lock)
     template['source_register_sha256'] = hashlib.sha256(
         (ref/'constellation-lock.json').read_bytes()).hexdigest()
+    # dispatch.verify refuses a package whose rail or doctrine index is not the recorded one.
+    template['rail_sha256'] = hashlib.sha256((ref/'pantheon-rail.json').read_bytes()).hexdigest()
+    template['doctrine_sha256'] = hashlib.sha256(
+        (ref.parent/'doctrine/index.json').read_bytes()).hexdigest()
     write(ref/'compendium-index.json', index)
     write(ref/'universe-template.json', template)
     write(chiron/'pantheon.json', pantheon)
@@ -147,14 +164,16 @@ def main(argv=None):
     parser.add_argument('--legis', required=True)
     parser.add_argument('--horus')
     parser.add_argument('--package', help='a package materialized from the old lock (chiron)')
+    parser.add_argument('--also', action='append', default=[], metavar='NAME=CLONE')
     o = parser.parse_args(argv)
+    also = dict(pair.split('=', 1) for pair in o.also)
     PACKAGE = o.package
     if o.which == 'horus':
-        pin_horus(o.clone, o.legis)
+        pin_horus(o.clone, o.legis, also)
     else:
         if not (o.horus and o.package):
             raise SystemExit('chiron needs --horus and --package')
-        pin_chiron(o.clone, o.legis, o.horus)
+        pin_chiron(o.clone, o.legis, o.horus, also)
     return 0
 
 

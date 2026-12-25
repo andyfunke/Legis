@@ -103,11 +103,6 @@
    "kind": "independence",
    "text": "Change no file you judge."
   },
-  "testgen.witness": {
-   "io": "out",
-   "kind": "files",
-   "text": "Write a witness file beside each test file."
-  },
   "flash.revision": {
    "io": "out",
    "kind": "authority",
@@ -121,12 +116,7 @@
   "enum.tree": {
    "io": "out",
    "kind": "shape",
-   "text": "Store one bounded case tree and reply its reference; every leaf names a spec line."
-  },
-  "born.report": {
-   "io": "out",
-   "kind": "evidence",
-   "text": "Reply the reference of the stored born report."
+   "text": "Store one bounded suite of English sentences and reply its reference; every sentence names a spec line and says what is seen."
   },
   "born.marks": {
    "io": "out",
@@ -410,14 +400,14 @@
    "contracts": []
   },
   "hecate.enumerate": {
-   "instruction": "Enumerate the cases this entry's tests must cover, from its specification slice only. No reduction, convergence, judgment or repeat. Write one bounded case list to a file and return its reference. The tree is {\"title\": TEXT, \"children\": [...]}; every leaf is {\"title\": TEXT, \"spec\": THE SPEC LINE IT COMES FROM}; a branch you cut yourself is {\"title\": TEXT, \"cut\": true}. At most `case_limit` leaves and `case_bytes` bytes. Reply `value`: the reference of the stored tree.",
+   "instruction": "Write this entry's test suite in plain English, from its specification slice only. The suite covers the whole feature. No reduction, convergence, judgment or repeat. One leaf is one test: {\"title\": THE TEST AS ONE PLAIN SENTENCE, \"spec\": THE SPEC LINE IT COMES FROM, named exactly as in `spec_lines`, \"given\": THE STARTING SITUATION, \"when\": THE ONE THING THAT HAPPENS, \"then\": WHAT IS SEEN IF THE SENTENCE IS TRUE, \"absent\": WHAT MUST NOT BE SEEN (optional), \"values\": [THE EXACT VALUES THE SENTENCE STATES]}. A sentence that only forbids something must also say in `then` what is seen. Take every value from the specification; invent none. Write the tree {\"title\": TEXT, \"children\": [...]} to one file and return its reference; a branch you cut yourself is {\"title\": TEXT, \"cut\": true}. At most `case_limit` leaves and `case_bytes` bytes. When the frame holds `turned_back`, write only those sentences again, each with its \"number\", mended for the reason given; leave the rest out. Reply `value`: the reference of the stored tree.",
    "reply": {},
    "contracts": [
     "enum.tree"
    ]
   },
   "megistus.testgen": {
-   "instruction": "Write the tests, and with every test hand over a right answer and a wrong answer. Write a witness file beside each test file (test_x.py gets test_x.witness.json): for each test its kind (new, change, keep or support), the smallest right answer that passes it, and at least one believable wrong answer that it must catch, as definitions to lay over the module. A test that passes with nothing built, that skips, or that passes a wrong answer is sent back to you with the reason. Never write a test that always passes. Write no code. Reply `files`: the absolute path of every file you wrote, the tests and the witness files. The witness format is {\"tests\": {TEST_ID: {\"kind\": \"new\" | \"change\" | \"keep\" | \"support\", \"right\": {MODULE: OVERLAY}, \"wrong\": [{\"why\": TEXT, \"files\": {MODULE: OVERLAY}}]}}}. In each witness entry put the case ID from archimedes.cases in case, and when reductions are bound set plan and inputs.",
+   "instruction": "Lower each sentence in `sentences` into one executable test. Put the sentence's number in the test's name: `def test_p03_...` in Python, a title starting `P03 ` in TypeScript. Set up what is given, do what happens, and assert what is seen, with every entry of the sentence's `values` written out in the test. Check what is there with an exact value: where the answer is False or None use assertIs (assert.strictEqual in TypeScript), because a check that something is absent also passes when nothing is built. Where a sentence has `absent`, check that too, after the check of what is seen. Never skip a test and never swallow a failure. Write no code, no made-up right or wrong answer, and no file beside the tests. When the frame holds `turned_back`, mend only those tests and sentences, for the reasons given, and leave every other test byte for byte. Reply `files`: the absolute path of every test file you wrote or changed.",
    "reply": {
     "files": {
      "type": "abs_paths",
@@ -426,82 +416,14 @@
     }
    },
    "contracts": [
-    "F.files",
-    "testgen.witness"
+    "F.files"
    ]
   },
   "horus.born": {
-   "instruction": "Run the script named in the frame on the frame's tests and witness files and reply `value`: the reference of the stored report it wrote. Copy frame.born.cases into the script input.",
+   "instruction": "Horus does this step itself and dispatches no worker. It reads two booleans off each English sentence, or off each lowered test, with testgen.py: born red (it should fail while nothing is built) and born green (it would pass while nothing is built). What is turned back goes to its writer once. Then the suite is frozen and what is still turned back is listed as open.",
    "reply": {},
    "contracts": [
-    "born.report",
     "born.marks"
-   ]
-  },
-  "megistus.test_gate": {
-   "instruction": "Judge this one claim by the six judgments G1 to G6, separately. Report only: change no file you judge (a judge that edits is refused). Reply each of G1 to G6 as PASS, FAIL, MISSING_EVIDENCE or STALE, `claim`, `actor` (your name), `records` for each PASS, and `notes` for each judgment that is not PASS. Say MISSING_EVIDENCE only for something the frame does not give you; the frame lists what it gives you. UNAFFECTED is allowed only for a judgment the frame lists in `carried`.",
-   "reply": {
-    "G1": {
-     "type": "enum:PASS|FAIL|MISSING_EVIDENCE|STALE|UNAFFECTED",
-     "required": true,
-     "meaning": "necessity"
-    },
-    "G2": {
-     "type": "enum:PASS|FAIL|MISSING_EVIDENCE|STALE|UNAFFECTED",
-     "required": true,
-     "meaning": "sufficiency"
-    },
-    "G3": {
-     "type": "enum:PASS|FAIL|MISSING_EVIDENCE|STALE|UNAFFECTED",
-     "required": true,
-     "meaning": "discrimination"
-    },
-    "G4": {
-     "type": "enum:PASS|FAIL|MISSING_EVIDENCE|STALE|UNAFFECTED",
-     "required": true,
-     "meaning": "composition"
-    },
-    "G5": {
-     "type": "enum:PASS|FAIL|MISSING_EVIDENCE|STALE|UNAFFECTED",
-     "required": true,
-     "meaning": "reconstruction"
-    },
-    "G6": {
-     "type": "enum:PASS|FAIL|MISSING_EVIDENCE|STALE|UNAFFECTED",
-     "required": true,
-     "meaning": "closure"
-    },
-    "claim": {
-     "type": "nonempty_str",
-     "required": true,
-     "meaning": "the frame's `address`, copied exactly: the one claim you judged"
-    },
-    "records": {
-     "type": "dict",
-     "required": true,
-     "meaning": "for each judgment you pass: G -> the reference of the stored record that backs it; none for a judgment that is not PASS"
-    },
-    "notes": {
-     "type": "str",
-     "required": false,
-     "meaning": "for each judgment that is not PASS: what is missing or wrong, naming the test, file and line"
-    },
-    "spec_gaps": {
-     "type": "list",
-     "required": false,
-     "meaning": "[{judgment, note}] where only the specification can settle it"
-    },
-    "actor": {
-     "type": "nonempty_str",
-     "required": true,
-     "meaning": "who you are, as a name; a judge, runner or examiner of this work must be someone else"
-    }
-   },
-   "contracts": [
-    "G.claim",
-    "G.judgments",
-    "G.records",
-    "G.readonly"
    ]
   },
   "megistus.plan": {
@@ -879,7 +801,7 @@
    "contracts": []
   },
   "megistus.root_integration_testgen": {
-   "instruction": "Write the integration tests for the whole product and nothing else; write no code. For each test file test_x.py also write test_x.witness.json beside it: {\"tests\": {TEST_ID: {\"kind\": \"new\" | \"change\" | \"keep\" | \"support\", \"right\": {MODULE: OVERLAY}, \"wrong\": [{\"why\": TEXT, \"files\": {MODULE: OVERLAY}}]}}}. \"right\" is the smallest right answer that passes the test and \"wrong\" is at least one believable wrong answer that the test must catch. A test that passes with nothing built, that skips, or that passes a wrong answer is sent back to you with the reason. Reply `files`: the absolute path of every file you wrote, the tests and the witness files. In each witness entry put the case ID from archimedes.cases in case, and when reductions are bound set plan and inputs.",
+   "instruction": "These are the integration tests for the whole product, and nothing else. Lower each sentence in `sentences` into one executable test. Put the sentence's number in the test's name: `def test_p03_...` in Python, a title starting `P03 ` in TypeScript. Set up what is given, do what happens, and assert what is seen, with every entry of the sentence's `values` written out in the test. Check what is there with an exact value: where the answer is False or None use assertIs (assert.strictEqual in TypeScript), because a check that something is absent also passes when nothing is built. Where a sentence has `absent`, check that too, after the check of what is seen. Never skip a test and never swallow a failure. Write no code, no made-up right or wrong answer, and no file beside the tests. When the frame holds `turned_back`, mend only those tests and sentences, for the reasons given, and leave every other test byte for byte. Reply `files`: the absolute path of every test file you wrote or changed.",
    "reply": {
     "files": {
      "type": "abs_paths",
@@ -888,8 +810,7 @@
     }
    },
    "contracts": [
-    "F.files",
-    "testgen.witness"
+    "F.files"
    ]
   },
   "horus.swarm_dispatch": {

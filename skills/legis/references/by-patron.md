@@ -188,13 +188,11 @@ Turns specification into tests and then code, and makes the six judgments, up an
 Grammar that calls it:
 
 - loop-code `book:cfe8184f5ceb6115b75b`
-- loop-integration `book:5485f6ea07b3dbba2714`
 - loop-join `book:5a0e2abd91c14c152bf0`
 - loop-plan `book:c7d75519d1592cdb0d3e`
 - loop-reader `book:7e70b5fc6877ebe40ea0`
 - loop-repair `book:afdd0c8c616b16a94567`
 - loop-root `book:084714e0440d6fb12f29`
-- loop-test `book:4c1576065025f5e2e7a6`
 - loop-wire `book:a18c0facc5cac7cbd316`
 - megistus ^ `book:80cf1700ffd95dee91d5`
 - megistus ^v>< `book:c4f4e2a193de64121bf3`

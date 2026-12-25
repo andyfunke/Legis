@@ -48,12 +48,6 @@ Cut one entry with `book.py cut`, check them all with `book.py check`.
 <!-- begin book:c4f4e2a193de64121bf3@fdd7a9c191e4ab876ee200ae7a027f06cc450c00dc2e4fc6be3ab53a5bdc7fef -->
 {"form":"megistus ^v><","kind":"rule","max_rounds":4,"max_rounds_from":"our default, used when none is written","name":"megistus ^v><","repeat":"run the steps in order, again and again. Stop as converged after a full round that changes nothing. Stop as not converged when max_rounds rounds have run and the last one still changed something","src":"trismegistus@25a93b3:skills/trismegistus/references/trismegistus.md:65","steps":["megistus.up","megistus.down"],"subject":"megistus","then":"converge","values":["converged","not converged: list what kept moving"]}
 <!-- end book:c4f4e2a193de64121bf3 -->
-<!-- begin book:4c1576065025f5e2e7a6@2edbc78a869559067e33ffa15c95e8c43b537141073a6ae97e94ae455077a4d3 -->
-{"form":"@test","kind":"rule","means":"megistus.testgen megistus.up megistus.down megistus.test_gate","name":"loop-test","src":"legis@4b6ac84:skills/legis/references/Legis.json:339"}
-<!-- end book:4c1576065025f5e2e7a6 -->
-<!-- begin book:5485f6ea07b3dbba2714@2f87bb16dca487e65722f786ab419e3aa54f220fb37765259a2a93fb8e579eb2 -->
-{"form":"@integration","kind":"rule","means":"megistus.root_integration_testgen megistus.up megistus.down megistus.gates","name":"loop-integration","src":"legis@4b6ac84:skills/legis/references/Legis.json:340"}
-<!-- end book:5485f6ea07b3dbba2714 -->
 <!-- begin book:c7d75519d1592cdb0d3e@e5d93881ce6294d54cbec475598daafd7b11c782af13eb61010af7aa0d8c3e70 -->
 {"form":"@plan","kind":"rule","means":"megistus.lower_plan megistus.up megistus.down megistus.plan","name":"loop-plan","src":"legis@4b6ac84:skills/legis/references/Legis.json:341"}
 <!-- end book:c7d75519d1592cdb0d3e -->
@@ -603,9 +597,6 @@ Cut one entry with `book.py cut`, check them all with `book.py check`.
 <!-- begin book:740fe428cb473d1b7c79@b6f1ceb1296faf7fd6bd69f46a09c24d64d5f70036c4e602317223594904c5f6 -->
 {"kind":"position","name":"megistus.testgen","output":"test_candidate","recipient":"trismegistus","runs":"megistus.testgen","src":"legis@4b6ac84:skills/legis/references/Legis.json:21"}
 <!-- end book:740fe428cb473d1b7c79 -->
-<!-- begin book:02692ab6c403cb1385c6@c5627fd77855d1af02fa2b5ccd30636cb4552e7636275bf60ccfef56f0a791df -->
-{"kind":"position","name":"megistus.test_gate","output":"frozen_tests","recipient":"trismegistus","src":"legis@4b6ac84:skills/legis/references/Legis.json:25"}
-<!-- end book:02692ab6c403cb1385c6 -->
 <!-- begin book:2a88d4f94c630289b994@d10fa27fc52aaac3a03ee54bd87c794527443e24d299389f38a0456d2a9aebeb -->
 {"kind":"position","name":"megistus.plan","output":"qualified_plan","recipient":"trismegistus","src":"legis@4b6ac84:skills/legis/references/Legis.json:29"}
 <!-- end book:2a88d4f94c630289b994 -->

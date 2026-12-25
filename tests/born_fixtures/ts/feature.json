@@ -1,1 +1,0 @@
-{"name": "tsplant", "mode": "new", "tests": "tests", "source": ["src"], "modules": ["calc.ts"], "witness": "witness.json"}
